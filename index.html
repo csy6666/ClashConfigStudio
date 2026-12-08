@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="在浏览器中生成 Mihomo / Clash.Meta 配置：导入节点、选择分流策略、下载 YAML 或创建自动更新链接。">
+  <meta name="theme-color" content="#f4f7f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c1310" media="(prefers-color-scheme: dark)">
+  <title>Clash Config Studio · Mihomo 配置生成</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+  <script defer src="/import-editor.js"></script>
+  <script defer src="/backup.js"></script>
+  <script defer src="/ui.js"></script>
+  <script defer src="/subscriptions.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<header class="app-bar">
+  <div class="shell app-bar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">C</span>
+      <span class="brand-text">
+        <strong>Clash Config Studio</strong>
+        <small>Mihomo 配置工作台</small>
+      </span>
+    </div>
+    <nav class="center-nav" aria-label="工作中心">
+      <button type="button" id="editor-center-tab" class="center-nav-item" aria-current="page">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 3 3"/></svg>
+        编辑中心
+      </button>
+      <button type="button" id="preview-center-tab" class="center-nav-item">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>
+        预览中心
+      </button>
+      <button type="button" id="subscription-center-tab" class="center-nav-item">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/></svg>
+        订阅中心
+      </button>
+    </nav>
+    <div class="app-bar-actions">
+      <span class="badge">Mihomo / Clash.Meta</span>
+      <button type="button" id="theme-toggle" class="icon-button" aria-label="切换深色模式" title="切换深色模式">
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.6A8.6 8.6 0 0 1 9.4 4a8.6 8.6 0 1 0 10.6 10.6Z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2.5 12h2M19.5 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="scroll-progress" aria-hidden="true"></div>
+</header>
+
+<main id="main" class="shell">
+  <section id="subscription-center" class="subscription-center" hidden data-no-invalidate aria-labelledby="subscription-title">
+    <div class="subscription-heading">
+      <div><h1 id="subscription-title">订阅中心</h1><p>本机保存的订阅链接 <span id="subscription-count"></span></p></div>
+      <button id="subscription-add" type="button" class="button primary">＋ 添加订阅</button>
+    </div>
+    <p class="subscription-privacy">链接明文保存在当前浏览器，可能包含凭据。删除记录不会撤销订阅链接。</p>
+    <label class="subscription-search"><span class="sr-only">搜索订阅</span><input id="subscription-search" type="search" placeholder="搜索名称或域名"></label>
+    <p id="subscription-center-status" class="status-note" role="status" aria-live="polite"></p>
+    <p id="subscription-empty" class="subscription-empty">还没有保存的订阅。</p>
+    <div id="subscription-list" class="subscription-list"></div>
+    <dialog id="subscription-dialog" class="subscription-dialog" aria-labelledby="subscription-dialog-title">
+      <form id="subscription-form">
+        <h2 id="subscription-dialog-title">添加订阅</h2>
+        <label for="subscription-name">名称</label><input id="subscription-name" maxlength="64" required autocomplete="off">
+        <label for="subscription-link">订阅链接</label><textarea id="subscription-link" required spellcheck="false" autocomplete="off" rows="3"></textarea>
+        <p id="subscription-form-status" class="status-note" role="status"></p>
+        <div class="button-row"><button type="button" id="subscription-cancel" class="button button--secondary">取消</button><button type="submit" class="button primary">保存</button></div>
+      </form>
+    </dialog>
+  </section>
+  <section id="client-preview" class="client-preview" hidden data-no-invalidate aria-labelledby="client-preview-title">
+    <div class="client-preview-shell">
+      <div class="client-preview-topbar">
+        <span class="client-preview-brand"><span class="client-preview-dot" aria-hidden="true"></span>Clash Config Studio</span>
+        <span class="client-preview-badge">模拟预览</span>
+      </div>
+      <div class="client-preview-header">
+        <div class="client-preview-title">
+          <p class="client-preview-eyebrow">POLICY GROUPS<span id="client-preview-count"></span></p>
+          <h1 id="client-preview-title">代理</h1>
+        </div>
+        <label class="client-search"><span class="sr-only">搜索策略组</span><input id="client-search" type="search" placeholder="搜索策略组"></label>
+      </div>
+      <p class="client-preview-note">配置效果预览 · 选择仅用于模拟，自动策略和延迟以客户端运行为准</p>
+      <p id="client-preview-empty" class="client-preview-empty">尚未生成预览，请在编辑中心配置后点击“预览配置”。</p>
+      <div id="client-group-grid" class="client-group-grid"></div>
+    </div>
+  </section>
+  <div class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">CONFIGURATION WORKSPACE</p>
+      <h1>生成 <span class="hero-accent">Clash</span> 配置</h1>
+      <p class="lead">选择配置类型和分流方式，生成可下载的 YAML 文件；也可以导入现有配置进行可视化编辑。</p>
+      <ul class="hero-tags">
+        <li>节点仅在本次请求中处理</li>
+        <li>配置保存在本机浏览器</li>
+        <li>兼容 Mihomo 内核</li>
+      </ul>
+    </div>
+    <div class="hero-visual" aria-hidden="true">
+      <div class="code-card">
+        <div class="code-card-head">
+          <span class="window-dots"><i></i><i></i><i></i></span>
+          <span class="code-card-file">clash-config.yaml</span>
+          <span class="code-card-badge">示例</span>
+        </div>
+        <div class="code-sample">
+          <span class="ln"><span class="tok-key">mixed-port</span><span class="tok-p">:</span> <span class="tok-num">7890</span></span>
+          <span class="ln"><span class="tok-key">mode</span><span class="tok-p">:</span> <span class="tok-str">rule</span></span>
+          <span class="ln"><span class="tok-key">dns</span><span class="tok-p">:</span></span>
+          <span class="ln ln-i1"><span class="tok-key">enable</span><span class="tok-p">:</span> <span class="tok-bool">true</span></span>
+          <span class="ln ln-i1"><span class="tok-key">enhanced-mode</span><span class="tok-p">:</span> <span class="tok-str">fake-ip</span></span>
+          <span class="ln"><span class="tok-key">proxy-groups</span><span class="tok-p">:</span></span>
+          <span class="ln ln-i1"><span class="tok-p">-</span> <span class="tok-key">name</span><span class="tok-p">:</span> <span class="tok-str">节点选择</span></span>
+          <span class="ln ln-i2"><span class="tok-key">type</span><span class="tok-p">:</span> <span class="tok-str">select</span></span>
+          <span class="ln ln-i2"><span class="tok-key">proxies</span><span class="tok-p">:</span> <span class="tok-br">[</span><span class="tok-str">auto</span><span class="tok-p">,</span> <span class="tok-str">direct</span><span class="tok-br">]</span></span>
+        </div>
+        <div class="code-card-foot">
+          <span class="code-state"><i></i>配置已生成</span>
+          <span class="code-meta">12 节点 · 1,284 规则</span>
+        </div>
+      </div>
+      <span class="float-chip float-chip--one">DNS · fake-ip</span>
+      <span class="float-chip float-chip--two">规则集 · 8</span>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="content">
+
+      <section class="card" id="card-type" data-chapter="card-type">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">01</span>
+          <div class="card-heading">
+            <h2>配置类型</h2>
+            <p>选择是否将节点写入配置</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="options" role="radiogroup" aria-label="配置类型">
+            <label class="option">
+              <input type="radio" name="mode" value="template" checked>
+              <span class="option-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h6.5L18.5 8v12.5H7z"/><path d="M13.5 3.5V8h5"/><path d="M9.8 12.5h5.4M9.8 16h3.6"/></svg></span>
+              <span class="option-body"><strong>纯配置</strong><small>不包含节点信息，默认使用直连</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="mode" value="nodes">
+              <span class="option-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="6.2" rx="2"/><rect x="3.5" y="13.8" width="17" height="6.2" rx="2"/><path d="M7 7.1h.01M7 16.9h.01"/></svg></span>
+              <span class="option-body"><strong>带节点配置</strong><small>导入节点并写入生成的文件</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="mode" value="import">
+              <span class="option-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5"/><path d="M12 11v5.5"/><path d="m9.6 14 2.4 2.4 2.4-2.4"/></svg></span>
+              <span class="option-body"><strong>导入配置并编辑</strong><small>编辑已有 Mihomo YAML 配置</small></span>
+            </label>
+          </div>
+
+          <div id="node-input" class="sub-block" hidden>
+            <div class="warning">
+              <strong>节点信息属于敏感数据</strong>
+              <p>节点内容会发送至本网站服务器进行处理。生成的配置包含服务器地址和认证凭证，请勿公开分享。服务端默认不保存输入或生成结果；创建短链接时会保存加密的订阅地址和配置映射。运营者及其基础设施在处理期间可能接触到数据。</p>
+            </div>
+
+            <div class="sub-section">
+              <label class="field" for="subscription-url">订阅地址</label>
+              <div class="subscription-row">
+                <input id="subscription-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/sub?token=…">
+                <button id="fetch-subscription" class="button button--secondary" type="button">浏览器读取</button>
+                <button id="fetch-subscription-server" class="button button--secondary" type="button">服务器临时读取</button>
+              </div>
+              <p class="hint">浏览器读取需要订阅源允许跨域。服务器读取会将订阅地址发送至本网站，仅支持 HTTPS 443 端口。订阅地址会随本机草稿明文保存。</p>
+              <p id="subscription-status" role="status" class="status-note"></p>
+            </div>
+
+            <label class="field" for="content">节点内容 <span>Clash YAML / 节点链接 / Base64</span></label>
+            <textarea id="content" spellcheck="false" placeholder="粘贴订阅内容或节点链接"></textarea>
+            <div class="file-row">
+              <label class="file-button" for="file">选择文件</label>
+              <input id="file" type="file" accept=".yaml,.yml,.txt,text/plain">
+              <span id="file-name" class="file-name">最大 2 MiB</span>
+            </div>
+            <div class="load-row">
+              <button id="load-nodes-from-input" type="button" class="button button--accent">加载节点</button>
+              <span id="input-nodes-status" class="status-note" role="status"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="import-editor-section" hidden>
+        <div class="card-head"><span class="step" aria-hidden="true">02</span><div class="card-heading"><h2>Mihomo 配置编辑</h2><p>导入本地文件或远程配置</p></div><span class="mode-chip">导入编辑</span></div>
+        <div class="card-body">
+          <div class="warning"><strong>配置可能包含敏感信息</strong><p>文件内容和远程链接会发送到服务器临时处理，导出的配置可能包含节点凭证。请勿公开分享。</p></div>
+          <label class="field" for="import-url">远程 HTTPS 配置地址</label>
+          <div class="subscription-row"><input id="import-url" type="url" autocomplete="off" placeholder="https://example.com/config.yaml"><button id="import-fetch" type="button" class="button button--secondary">读取远程配置</button></div>
+          <p class="hint">仅支持 HTTPS 443；服务器临时读取，不会自动更新原链接。</p>
+          <label class="field" for="import-content">Mihomo YAML 内容</label>
+          <textarea id="import-content" spellcheck="false" placeholder="粘贴配置内容，或选择文件"></textarea>
+          <div class="file-row"><label class="file-button" for="import-file">选择文件</label><input id="import-file" type="file" accept=".yaml,.yml,.txt,text/plain"><button id="import-parse" type="button" class="button button--accent">解析配置</button></div>
+          <p id="import-status" class="status-note" role="status"></p>
+          <div id="import-workspace" hidden>
+            <p id="import-summary" class="hint"></p>
+            <div class="import-tabs" role="tablist" aria-label="配置编辑分类">
+              <button type="button" role="tab" aria-selected="true" data-import-tab="basic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.1"/><circle cx="8" cy="17" r="2.1"/></svg>基础设置</button>
+              <button type="button" role="tab" aria-selected="false" data-import-tab="dns"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4"/><path d="M12 3.8c2.2 2.2 3.4 5 3.4 8.2s-1.2 6-3.4 8.2c-2.2-2.2-3.4-5-3.4-8.2S9.8 6 12 3.8Z"/></svg>DNS</button>
+              <button type="button" role="tab" aria-selected="false" data-import-tab="groups"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.5 8 4.3-8 4.3-8-4.3 8-4.3Z"/><path d="m4 12 8 4.3 8-4.3"/><path d="m4 16.2 8 4.3 8-4.3"/></svg>策略组</button>
+              <button type="button" role="tab" aria-selected="false" data-import-tab="rules"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.6 6.5h.01M4.6 12h.01M4.6 17.5h.01"/></svg>分流规则</button>
+              <button type="button" role="tab" aria-selected="false" data-import-tab="nodes"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="6" rx="2"/><rect x="3.5" y="14" width="17" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg>节点与资源</button>
+            </div>
+            <div id="import-panel-basic" class="import-panel" role="tabpanel"></div>
+            <div id="import-panel-dns" class="import-panel" role="tabpanel" hidden></div>
+            <div id="import-panel-groups" class="import-panel" role="tabpanel" hidden></div>
+            <div id="import-panel-rules" class="import-panel" role="tabpanel" hidden></div>
+            <div id="import-panel-nodes" class="import-panel" role="tabpanel" hidden></div>
+            <div class="button-row"><button id="import-preview" type="button" class="button button--secondary">预览配置</button><button id="import-export" type="button" class="button button--accent">下载编辑后的配置</button></div>
+          </div>
+        </div>
+      </section>
+
+      <details class="card" id="additional-sources-section" data-chapter="additional-sources-section" hidden>
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>合并其他来源</h2>
+            <p>按添加顺序合并节点内容，最多 8 个来源</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div id="additional-sources"></div>
+          <button id="add-source" type="button" class="button button--secondary">＋ 添加节点来源</button>
+        </div>
+      </details>
+
+      <details class="card" id="node-groups-section" data-chapter="node-groups-section" open hidden>
+        <summary class="card-head">
+          <span class="step" aria-hidden="true">02</span>
+          <div class="card-heading">
+            <h2>节点管理</h2>
+            <p>加载后可选择输出节点并创建策略组</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div class="load-row">
+            <button id="load-nodes" type="button" class="button button--accent">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12L13 3Z"/></svg>
+              加载节点
+            </button>
+            <span id="nodes-status" class="status-note" role="status"></span>
+          </div>
+
+          <div id="node-selection" hidden>
+            <div class="selection-head">
+              <h3 class="sub-heading">输出节点</h3>
+              <div class="toolbar-actions">
+                <button type="button" id="select-nodes" class="link-button">全选显示项</button>
+                <button type="button" id="clear-nodes" class="link-button">清空显示项</button>
+              </div>
+            </div>
+
+            <div class="node-filters">
+              <input id="node-search" type="search" placeholder="按名称或协议搜索" aria-label="搜索节点">
+              <select id="node-protocol" aria-label="协议筛选">
+                <option value="">全部协议</option>
+              </select>
+              <select id="node-sort" aria-label="输出节点顺序">
+                <option value="source">来源顺序</option>
+                <option value="name">按名称排序</option>
+                <option value="protocol">按协议排序</option>
+              </select>
+            </div>
+
+            <div class="node-toolbar">
+              <p id="node-selection-count" class="hint">已选择 0 / 0 个节点</p>
+              <div class="toolbar-actions">
+                <label class="check-inline"><input type="checkbox" id="show-renames" checked data-no-invalidate> 显示重命名</label>
+                <button type="button" id="dedupe-nodes" class="link-button">去除重复节点</button>
+              </div>
+            </div>
+
+            <div id="node-selection-list" class="node-list node-selection-list"></div>
+
+            <h3 class="sub-heading spaced">自定义节点组</h3>
+          </div>
+
+          <div id="custom-groups"></div>
+          <p class="empty-state">尚未创建节点组。节点组可作为规则去向，也会出现在链式代理的入口。</p>
+          <button id="add-group" type="button" class="button button--secondary" disabled>＋ 新建节点组</button>
+        </div>
+      </details>
+
+      <details class="card" id="endpoint-section" data-chapter="endpoint-section" hidden>
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>优选地址</h2>
+            <p>为 WebSocket 节点设置拨号地址</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div id="endpoint-list"></div>
+          <p class="empty-state">尚未添加优选地址规则。加载含 WebSocket 节点的配置后即可添加。</p>
+          <button id="add-endpoint" type="button" class="button button--secondary" disabled>＋ 添加优选地址</button>
+        </div>
+      </details>
+
+      <details class="card" id="chain-section" data-chapter="chain-section" hidden>
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>链式代理</h2>
+            <p>按入口到出口的顺序选择节点</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div id="chain-list"></div>
+          <p>在上方输入节点并点击“加载节点”，再按入口到出口选择 2 至 8 跳。优选地址展开后，点击“刷新链路节点”。</p>
+          <button id="refresh-chain-nodes" type="button" class="button button--secondary">刷新链路节点</button>
+          <span id="chain-nodes-status" role="status"></span>
+          <button id="add-chain" type="button" class="button button--secondary" disabled>＋ 添加链路</button>
+        </div>
+      </details>
+
+      <section class="card" id="card-routing" data-chapter="card-routing">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">03</span>
+          <div class="card-heading">
+            <h2>分流方式</h2>
+            <p>选择默认规则</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="options" role="radiogroup" aria-label="分流方式">
+            <label class="option">
+              <input type="radio" name="preset" value="standard" checked>
+              <span class="option-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.2" cy="12" r="2.2"/><circle cx="18.8" cy="5.8" r="2.2"/><circle cx="18.8" cy="18.2" r="2.2"/><path d="M7.4 12h3.1c1.9 0 2.5-1.2 3.3-2.5.8-1.3 1.6-2.9 3-2.9h.1"/><path d="M7.4 12h3.1c1.9 0 2.5 1.2 3.3 2.5.8 1.3 1.6 2.9 3 2.9h.1"/></svg></span>
+              <span class="option-body"><strong>日常分流</strong><small>私有及中国大陆地址直连，其余走节点选择</small></span>
+            </label>
+            <label class="option">
+              <input type="radio" name="preset" value="global">
+              <span class="option-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.3 2.3 3.5 5.4 3.5 8.5S14.3 18.2 12 20.5c-2.3-2.3-3.5-5.4-3.5-8.5S9.7 5.8 12 3.5Z"/></svg></span>
+              <span class="option-body"><strong>全部走所选策略</strong><small>所有流量交由节点选择处理</small></span>
+            </label>
+          </div>
+
+          <div class="field-row">
+            <label class="field" for="advanced-preset">配置港规则预设</label>
+            <select id="advanced-preset">
+              <option value="">使用上方分流方式</option>
+              <option value="full">完整规则</option>
+              <option value="minimal">精简规则</option>
+              <option value="services">常用服务</option>
+              <option value="streaming" hidden>流媒体（旧配置）</option>
+              <option value="social" hidden>社交媒体（旧配置）</option>
+              <option value="ai_dev" hidden>AI 与开发（旧配置）</option>
+              <option value="finance" hidden>金融交易（旧配置）</option>
+              <option value="gaming" hidden>游戏（旧配置）</option>
+              <option value="asia" hidden>亚洲地区（旧配置）</option>
+              <option value="custom">自定义</option>
+            </select>
+          </div>
+
+          <div id="policy-options" hidden>
+            <div id="custom-policy" hidden>
+              <div class="choice-head">
+                <span class="field-label">服务规则组</span>
+                <div class="toolbar-actions">
+                  <button type="button" class="link-button" data-check="services" data-value="true">全选</button>
+                  <button type="button" class="link-button" data-check="services" data-value="false">清空</button>
+                </div>
+              </div>
+              <p class="hint">已勾选的规则从上到下依次匹配。</p>
+              <div id="services" class="choice-grid"></div>
+
+              <div class="choice-head">
+                <span class="field-label">地区策略组</span>
+                <div class="toolbar-actions">
+                  <button type="button" class="link-button" data-check="regions" data-value="true">全选</button>
+                  <button type="button" class="link-button" data-check="regions" data-value="false">清空</button>
+                </div>
+              </div>
+              <div id="regions" class="choice-grid"></div>
+            </div>
+
+            <div class="settings extra-settings">
+              <label>服务组策略
+                <select id="service-mode">
+                  <option value="select">手动选择</option>
+                  <option value="url-test">自动测速</option>
+                  <option value="fallback">故障转移</option>
+                  <option value="load-balance">负载均衡</option>
+                </select>
+              </label>
+              <label>策略组图标库
+                <select id="icon-set">
+                  <option value="configharbor">配置港</option>
+                  <option value="qure-color">Qure 彩色</option>
+                  <option value="qure-dark">Qure 深色</option>
+                  <option value="qure-mini">Qure mini</option>
+                  <option value="orz-mini">Orz-3 mini</option>
+                  <option value="myclash">MyClash</option>
+                </select>
+              </label>
+              <label>DNS 预设
+                <select id="dns-preset">
+                  <option value="current">配置港默认</option>
+                  <option value="myclash">防DNS泄露</option>
+                  <option value="proxy-all">代理解析</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <details class="card" id="custom-icon-section" data-chapter="custom-icon-section">
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>自定义图标</h2>
+            <p>为策略组指定 HTTPS 图片链接，优先于所选图标库</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div id="custom-icon-list"></div>
+          <p class="empty-state">尚未添加自定义图标。未添加时使用所选图标库。</p>
+          <button id="add-custom-icon" type="button" class="button button--secondary">＋ 添加图标</button>
+        </div>
+      </details>
+
+      <section class="card" id="card-settings" data-chapter="card-settings">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">04</span>
+          <div class="card-heading">
+            <h2>基础设置</h2>
+            <p>调整监听、DNS 和策略组</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="settings" id="base-settings">
+            <label>混合端口<input id="port" type="number" min="1" max="65535" value="7890"></label>
+            <label>DNS 模式
+              <select id="dns">
+                <option value="fake-ip">Fake IP</option>
+                <option value="redir-host">Redir Host</option>
+              </select>
+            </label>
+            <label>地区组策略
+              <select id="group-mode">
+                <option value="select">手动选择</option>
+                <option value="url-test">自动测速</option>
+                <option value="fallback">故障转移</option>
+                <option value="load-balance">负载均衡</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint">DNS 分流由客户端执行。选择代理解析时，若节点选择为直连，DNS 也可能直连；节点域名和引导 DNS 仍可能直接查询，不能保证完全防泄露。</p>
+          <div class="checks">
+            <label><input type="checkbox" id="ipv6" checked> 启用 IPv6</label>
+            <label><input type="checkbox" id="allow-lan"> 允许局域网连接</label>
+          </div>
+        </div>
+      </section>
+
+      <details class="card" id="service-mapping-section" data-chapter="service-mapping-section" hidden>
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>服务关联节点组</h2>
+            <p>将自定义节点组加入对应的服务策略选项</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div id="service-mappings"></div>
+          <p class="empty-state">尚未添加关联。添加后可让某个服务的流量优先使用自建节点组。</p>
+          <button id="add-service-mapping" type="button" class="button button--secondary">＋ 添加关联</button>
+        </div>
+      </details>
+
+      <section class="card" id="card-rules" data-chapter="card-rules">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">05</span>
+          <div class="card-heading">
+            <h2>自定义规则</h2>
+            <p>按顺序优先于预设规则匹配</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="rule-list"></div>
+          <p class="empty-state">尚未添加自定义规则。生成时使用所选预设规则。</p>
+          <button id="add-rule" type="button" class="button button--secondary add-rule">＋ 添加规则</button>
+        </div>
+      </section>
+
+      <details class="card" id="provider-section" data-chapter="provider-section">
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>远程规则集</h2>
+            <p>由 Clash 客户端下载，按列表顺序匹配</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div id="provider-list"></div>
+          <p class="empty-state">尚未添加远程规则集。最多可添加 8 个 HTTPS 规则集。</p>
+          <button id="add-provider" type="button" class="button button--secondary add-rule">＋ 添加规则集</button>
+        </div>
+      </details>
+
+      <section class="card" id="card-draft" data-chapter="card-draft">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">06</span>
+          <div class="card-heading">
+            <h2>本机草稿</h2>
+            <p>手动保存到当前浏览器，随时恢复</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="note">包含节点凭证时以明文存储；共享设备上的其他用户可能读取。</p>
+          <div class="button-row">
+            <button id="save-draft" type="button" class="button button--secondary">保存草稿</button>
+            <button id="load-draft" type="button" class="button button--secondary" disabled>恢复草稿</button>
+            <button id="delete-draft" type="button" class="button button--ghost">删除草稿</button>
+          </div>
+          <p id="draft-status" class="status-note" role="status"></p>
+        </div>
+      </section>
+
+      <section class="card" id="card-profile" data-chapter="card-profile">
+        <div class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>本机配置</h2>
+            <p>为当前配置命名并保存在本机浏览器</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="note">配置及订阅凭证仅保存在当前浏览器，切换前请先保存当前修改。</p>
+          <div class="local-profile-fields">
+            <label>配置名称<input id="profile-name" type="text" maxlength="64" autocomplete="off" placeholder="输入配置名称"></label>
+            <label>已保存配置
+              <select id="profile-select">
+                <option value="">选择配置</option>
+              </select>
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="save-profile" type="button" class="button button--secondary">保存配置</button>
+            <button id="load-profile" type="button" class="button button--secondary" disabled>打开配置</button>
+            <button id="delete-profile" type="button" class="button button--ghost">删除配置</button>
+          </div>
+          <p id="profile-status" class="status-note" role="status"></p>
+        </div>
+      </section>
+
+      <section class="card" id="card-backup" data-chapter="card-backup">
+        <div class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>加密备份</h2>
+            <p>在浏览器中加密所选配置，可导入到其他设备</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="note">密码丢失后无法恢复。加密在浏览器本地完成，配置不会离开本机。</p>
+          <label class="field" for="backup-password">备份密码（12 至 256 个字符）</label>
+          <input id="backup-password" type="password" minlength="12" maxlength="256" autocomplete="new-password">
+          <div class="button-row">
+            <button id="export-profile" type="button" class="button button--secondary">导出所选配置</button>
+            <label class="file-button" for="import-profile">导入加密备份</label>
+            <input id="import-profile" type="file" accept=".json,application/json">
+          </div>
+          <p id="backup-status" class="status-note" role="status"></p>
+        </div>
+      </section>
+
+      <details class="card" id="auto-link-section" data-chapter="auto-link-section" hidden>
+        <summary class="card-head">
+          <span class="step step-plus" aria-hidden="true">＋</span>
+          <div class="card-heading">
+            <h2>自动更新订阅</h2>
+            <p>客户端更新时，服务器临时读取来源并重新生成配置</p>
+          </div>
+          <span class="chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="card-body">
+          <div class="warning">
+            <strong>链接包含订阅凭证</strong>
+            <p>任何持有链接的人都能解码并读取原订阅地址和配置，切勿公开分享；需在订阅源处撤销原地址才能使旧链接失效。更新时所选节点若发生变化、消失或重复，更新可能失败；订阅新增节点默认会加入配置。目前仅支持一个订阅地址。</p>
+            <p>创建短链接时，服务器会长期保存加密的订阅地址和配置映射，并保管解密密钥；服务器管理员有能力解密，持有短链接的人也可以获取配置。请勿公开分享。</p>
+          </div>
+          <label class="check-inline"><input id="link-consent" type="checkbox"> 我了解链接包含可读取的订阅地址及配置</label>
+          <div class="button-row">
+            <button id="create-link" type="button" class="button button--secondary">创建更新链接</button>
+            <button id="create-short-link" type="button" class="button button--secondary">创建短链接</button>
+            <button id="copy-link" type="button" class="button button--secondary" disabled>复制链接</button>
+            <button id="save-subscription" type="button" class="button button--secondary" data-no-invalidate disabled>保存到订阅中心</button>
+          </div>
+          <label class="field" for="auto-link">更新链接</label>
+          <textarea id="auto-link" readonly spellcheck="false" placeholder="创建后显示更新链接"></textarea>
+          <p id="link-status" class="status-note" role="status"></p>
+        </div>
+      </details>
+
+      <section id="preview-result" class="card preview-card" hidden aria-label="配置预览">
+        <div class="card-head">
+          <span class="step step-ok" aria-hidden="true">✓</span>
+          <div class="card-heading">
+            <h2>配置预览</h2>
+            <p>与下载内容同源，不含节点地址与凭证</p>
+          </div>
+          <button type="button" id="close-preview" class="icon-button" aria-label="关闭预览" title="关闭预览" data-no-invalidate>×</button>
+        </div>
+        <div class="card-body">
+          <p id="preview-stats" class="preview-stats"></p>
+          <details class="preview-detail">
+            <summary>策略组 <span id="preview-group-count" class="count"></span></summary>
+            <ul id="preview-groups" class="preview-list"></ul>
+          </details>
+          <details class="preview-detail">
+            <summary>规则 <span id="preview-rule-count" class="count"></span></summary>
+            <ol id="preview-rules" class="preview-list"></ol>
+          </details>
+        </div>
+      </section>
+
+    </div>
+
+    <aside class="sidebar">
+      <nav class="toc" aria-label="页面导航">
+        <div class="toc-head">
+          <p class="toc-title">本页内容</p>
+          <span class="toc-hint" id="toc-count">15 项</span>
+        </div>
+        <div class="toc-body">
+          <div class="toc-group">
+            <p class="toc-group-title">起点</p>
+            <ol class="toc-list">
+              <li><a href="#card-type" data-toc-link="card-type">配置类型</a></li>
+            </ol>
+          </div>
+          <div class="toc-group">
+            <p class="toc-group-title">节点</p>
+            <ol class="toc-list">
+              <li><a href="#additional-sources-section" data-toc-link="additional-sources-section">合并其他来源</a></li>
+              <li><a href="#node-groups-section" data-toc-link="node-groups-section">节点管理与分组</a></li>
+              <li><a href="#endpoint-section" data-toc-link="endpoint-section">优选地址</a></li>
+              <li><a href="#chain-section" data-toc-link="chain-section">链式代理</a></li>
+            </ol>
+          </div>
+          <div class="toc-group">
+            <p class="toc-group-title">分流</p>
+            <ol class="toc-list">
+              <li><a href="#card-routing" data-toc-link="card-routing">分流方式</a></li>
+              <li><a href="#custom-icon-section" data-toc-link="custom-icon-section">自定义图标</a></li>
+              <li><a href="#card-settings" data-toc-link="card-settings">基础设置与 DNS</a></li>
+              <li><a href="#service-mapping-section" data-toc-link="service-mapping-section">服务关联节点组</a></li>
+            </ol>
+          </div>
+          <div class="toc-group">
+            <p class="toc-group-title">规则</p>
+            <ol class="toc-list">
+              <li><a href="#card-rules" data-toc-link="card-rules">自定义规则</a></li>
+              <li><a href="#provider-section" data-toc-link="provider-section">远程规则集</a></li>
+            </ol>
+          </div>
+          <div class="toc-group">
+            <p class="toc-group-title">保存</p>
+            <ol class="toc-list">
+              <li><a href="#card-draft" data-toc-link="card-draft">本机草稿</a></li>
+              <li><a href="#card-profile" data-toc-link="card-profile">本机配置</a></li>
+              <li><a href="#card-backup" data-toc-link="card-backup">加密备份</a></li>
+              <li><a href="#auto-link-section" data-toc-link="auto-link-section">自动更新订阅</a></li>
+            </ol>
+          </div>
+        </div>
+      </nav>
+
+      <section class="summary" aria-labelledby="summary-title">
+        <h2 id="summary-title"><span class="status-dot" aria-hidden="true"></span>配置概览</h2>
+        <dl>
+          <div><dt>兼容内核</dt><dd>Mihomo</dd></div>
+          <div><dt>输出格式</dt><dd>YAML</dd></div>
+          <div><dt>节点数据</dt><dd id="summary-mode">不包含</dd></div>
+          <div><dt>默认策略</dt><dd id="summary-preset">日常分流</dd></div>
+          <div><dt>自定义规则</dt><dd id="summary-rules">无</dd></div>
+          <div><dt>远程规则集</dt><dd id="summary-providers">无</dd></div>
+        </dl>
+        <p class="aside-note">生成文件和更新链接请妥善保管。配置需在客户端中验证后再使用。</p>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<footer class="app-footer shell">
+  <p>Clash Config Studio <span aria-hidden="true">·</span> 配置生成工具</p>
+  <p class="footer-note">生成结果包含节点凭证，请勿公开分享。</p>
+  <a class="to-top" href="#main">回到顶部 <span aria-hidden="true">↑</span></a>
+</footer>
+
+<div class="action-bar" role="region" aria-label="生成操作">
+  <div class="shell action-bar-inner">
+    <div class="action-status">
+      <span class="status-pulse" aria-hidden="true"></span>
+      <p id="status" role="status" aria-live="polite">准备就绪</p>
+      <span id="dirty-chip" class="dirty-chip" hidden>未保存</span>
+    </div>
+    <div class="generate-actions">
+      <button id="preview" class="button button--secondary" type="button" title="预览配置（Ctrl + Enter）">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        预览配置
+      </button>
+      <button id="generate" class="button primary" type="button" title="生成并下载（Ctrl + Shift + Enter）">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10.5"/><path d="m7.6 10.6 4.4 4.4 4.4-4.4"/><path d="M5 19.5h14"/></svg>
+        生成并下载配置
+      </button>
+    </div>
+  </div>
+</div>
+
+<button type="button" id="toc-trigger" class="toc-trigger" aria-haspopup="dialog" aria-controls="toc-sheet">
+  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.6 6.5h.01M4.6 12h.01M4.6 17.5h.01"/></svg>
+  <span id="toc-trigger-label">目录</span>
+  <svg class="toc-trigger-caret" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 14.5 4.5-4.5 4.5 4.5"/></svg>
+</button>
+
+<dialog id="toc-sheet" class="toc-sheet" aria-labelledby="toc-sheet-title">
+  <span class="sheet-grabber" aria-hidden="true"></span>
+  <div class="toc-sheet-head">
+    <h2 id="toc-sheet-title">本页内容</h2>
+    <div class="toc-sheet-tools">
+      <span class="toc-sheet-count" id="toc-sheet-count">9 项</span>
+      <button type="button" id="toc-sheet-close" class="icon-button" aria-label="关闭目录" title="关闭目录">×</button>
+    </div>
+  </div>
+  <div class="toc-sheet-body" id="toc-sheet-body"></div>
+</dialog>
+
+<div id="toast-region" class="toast-region" aria-hidden="true"></div>
+
+<noscript><p class="noscript">此页面需要启用 JavaScript 才能生成配置。</p></noscript>
+
+</body>
+</html>

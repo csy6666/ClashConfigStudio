@@ -1,0 +1,8 @@
+services:
+  clash-config-studio:
+    environment:
+      SHORT_LINK_DIR: /var/lib/studio-shortlinks
+      SHORT_LINK_KEY_FILE: /run/secrets/studio-shortlinks.key
+    volumes:
+      - /var/lib/clash-config-studio/shortlinks:/var/lib/studio-shortlinks
+      - /etc/clash-config-studio/shortlinks.key:/run/secrets/studio-shortlinks.key:ro
