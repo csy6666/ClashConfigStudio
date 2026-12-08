@@ -59,4 +59,6 @@ Run `python -m unittest -v` for application tests. With an official Mihomo execu
 
 The optional browser regression test requires `python -m pip install -r requirements-dev.txt` and `python -m playwright install chromium`. Run it with `python -m unittest -v test_browser_rules`; without Playwright it is skipped by the main test suite.
 
-The parser and supporting modules originate in the local ConfigHarbor project. Confirm ownership and third-party licensing before publishing this repository; no license has yet been selected.
+## License
+
+This project is licensed under the MIT License. Some parser and supporting modules originate in ConfigHarbor, a project maintained by the same owner. Optional remote icon sets and rule resources are maintained by third parties and remain subject to their respective licenses and availability.
