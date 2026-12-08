@@ -7,7 +7,7 @@
   const node = (tag, text, className) => { const el = document.createElement(tag); if (tag === 'input') el.type = 'text'; if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
   function controlLabel(text, control) { const label = node('label', text); label.append(control); return label; }
   function selectValue(values, value) { const select = node('select'); if (!values.includes(value)) values = [value, ...values]; values.forEach(v => select.add(new Option(v, v))); select.value = value; return select; }
-  function markChanged() { revision++; invalidatePreview(); note.textContent = '配置已修改。'; }
+  function markChanged() { revision++; invalidatePreview(); $('#import-diagnostics').hidden=true; note.textContent = '配置已修改。'; }
   function inputField(parent, obj, key, label, type = 'text') {
     if (!Object.hasOwn(obj, key) || (type === 'checkbox' ? typeof obj[key] !== 'boolean' : type === 'number' ? !Number.isInteger(obj[key]) : typeof obj[key] !== 'string')) return;
     const input = node('input'); input.type = type;
@@ -229,7 +229,16 @@
     }
   }
   function render() { $('#import-summary').textContent = `节点 ${(config.proxies || []).length} 个 · 策略组 ${(config['proxy-groups'] || []).length} 个 · 规则 ${(config.rules || []).length} 条`; renderBasic(); renderDns(); renderGroups(); renderRules(); renderNodes(); }
+  async function diagnose() {
+    const target=$('#import-diagnostic-target').value, host=$('#import-diagnostics'); host.hidden=true; host.replaceChildren();
+    const response=await fetch('/api/import-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config,target})});
+    if (!response.ok) throw new Error('兼容性诊断失败，请检查配置。');
+    const data=await response.json(); host.hidden=!data.diagnostics?.length; if (!data.diagnostics?.length) return data;
+    const title=node('strong',`兼容性诊断 · ${target==='clash-meta-legacy'?'旧版 Clash Meta':target==='generic'?'通用结构':'Mihomo / FlClash'}`); host.append(title);
+    for(const item of data.diagnostics){const row=node('div',undefined,`diagnostic-item diagnostic-${item.level}`); row.append(node('strong',item.level==='error'?'阻止':'提示'),node('span',`${item.message} 建议：${item.remedy}`)); host.append(row);} return data;
+  }
   document.querySelectorAll('[data-import-tab]').forEach(button => button.addEventListener('click', () => { document.querySelectorAll('[data-import-tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab === button))); document.querySelectorAll('.import-panel').forEach(panel => { panel.hidden = panel.id !== 'import-panel-' + button.dataset.importTab; }); }));
+  $('#import-diagnostic-target').addEventListener('change',()=>{ revision++; $('#import-diagnostics').hidden=true; invalidatePreview(); });
   function invalidateInput() { revision++; invalidatePreview(); config=null; $('#import-workspace').hidden=true; }
   $('#import-file').addEventListener('change', async event => {
     const input = event.currentTarget, file = input.files[0]; if (!file) return;
@@ -253,10 +262,10 @@
   });
   $('#import-preview').addEventListener('click', async event => {
     if (!config || !referencesReady('预览')) return; const button=event.currentTarget, current=revision, previewCurrent=previewRevision; button.disabled=true; note.textContent='正在生成预览...';
-    try { const response=await fetch('/api/import-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config})}); if (!response.ok) throw Error(); const data=await response.json(); if (revision!==current || previewRevision!==previewCurrent) throw Error('配置已变化，请重新预览。'); showPreview(data); setCenter(true); note.textContent='预览已生成。'; } catch(error) { note.textContent=error.message || '预览失败，请检查配置。'; } finally { button.disabled=false; }
+    try { const data=await diagnose(); if (revision!==current || previewRevision!==previewCurrent) throw Error('配置已变化，请重新预览。'); showPreview(data); setCenter(true); note.textContent='预览已生成。'; } catch(error) { note.textContent=error.message || '预览失败，请检查配置。'; } finally { button.disabled=false; }
   });
   $('#import-export').addEventListener('click', async event => {
     if (!config || !referencesReady('导出')) return; const button=event.currentTarget, current=revision; button.disabled=true; note.textContent='正在生成配置...';
-    try { const response=await fetch('/api/import-export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config})}); if (!response.ok) throw Error(); const blob=await response.blob(); if (revision!==current) throw Error('配置已变化，请重新下载。'); const url=URL.createObjectURL(blob); const a=node('a'); a.href=url; a.download='mihomo-edited.yaml'; a.click(); URL.revokeObjectURL(url); note.textContent='配置已下载，请在客户端检查后使用。'; } catch(error) { note.textContent=error.message || '导出失败，请检查配置。'; } finally { button.disabled=false; }
+    try { const diagnostic=await diagnose(); if (revision!==current) throw new Error('配置已变化，请重新下载。'); if (diagnostic.diagnostics?.some(item=>item.level==='error')) throw new Error('兼容性诊断发现阻止项，请先处理诊断中的问题。'); const response=await fetch('/api/import-export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config})}); if (!response.ok) throw Error(); const blob=await response.blob(); if (revision!==current) throw Error('配置已变化，请重新下载。'); const url=URL.createObjectURL(blob); const a=node('a'); a.href=url; a.download='mihomo-edited.yaml'; a.click(); URL.revokeObjectURL(url); note.textContent='配置已下载，请在客户端检查后使用。'; } catch(error) { note.textContent=error.message || '导出失败，请检查配置。'; } finally { button.disabled=false; }
   });
 })();

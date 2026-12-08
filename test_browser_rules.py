@@ -18,6 +18,29 @@ except ImportError:
 
 @unittest.skipUnless(sync_playwright, "install requirements-dev.txt and Playwright Chromium")
 class ImportRulesBrowserTests(unittest.TestCase):
+    def test_compatibility_diagnostics_warn_and_block_empty_group(self):
+        server=LimitedHTTPServer(('127.0.0.1',0), Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
+        try:
+            with sync_playwright() as playwright:
+                browser=playwright.chromium.launch(headless=True)
+                try:
+                    page=browser.new_page(viewport={'width':390,'height':844}); page.goto(f'http://127.0.0.1:{server.server_port}/')
+                    page.locator('input[name="mode"][value="import"]').check()
+                    config={'proxies':[{'name':'Node','type':'anytls','server':'example.com','port':443,'password':'example-password'}], 'proxy-groups':[{'name':'A','type':'select','proxies':['Node']}], 'rules':['MATCH,A']}
+                    page.locator('#import-content').fill(json.dumps(config)); page.locator('#import-parse').click()
+                    page.locator('#import-diagnostic-target').select_option('clash-meta-legacy')
+                    with page.expect_download(): page.locator('#import-export').click()
+                    self.assertIn('旧版 Clash',page.locator('#import-diagnostics').inner_text())
+                    config['proxy-groups'][0]['proxies']=[]
+                    page.locator('#import-content').fill(json.dumps(config)); page.locator('#import-parse').click()
+                    page.locator('#import-export').click()
+                    page.locator('#import-status').get_by_text('阻止项',exact=False).wait_for()
+                    self.assertIn('没有静态成员',page.locator('#import-diagnostics').inner_text())
+                    self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                finally: browser.close()
+        finally: server.shutdown(); server.server_close(); thread.join(timeout=3)
+
     def test_renaming_nodes_and_groups_rewrites_references_and_edits_advanced_fields(self):
         server = LimitedHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)

@@ -343,10 +343,46 @@ def generate(payload, node_choices=False):
 
 def preview(payload):
     config = yaml.safe_load(generate(payload))
-    return preview_config(config)
+    return preview_config(config, payload.get("target", "mihomo"))
 
 
-def preview_config(config):
+def diagnose_config(config, target="mihomo"):
+    if target not in {"mihomo", "clash-meta-legacy", "generic"}:
+        raise ValueError("invalid diagnostic target")
+    diagnostics = []
+    groups = config.get("proxy-groups", []) if isinstance(config.get("proxy-groups", []), list) else []
+    proxies = config.get("proxies", []) if isinstance(config.get("proxies", []), list) else []
+    rules = config.get("rules", []) if isinstance(config.get("rules", []), list) else []
+    providers = config.get("rule-providers", {}) if isinstance(config.get("rule-providers", {}), dict) else {}
+    def add(level, code, message, remedy):
+        diagnostics.append({"level": level, "code": code, "message": message, "remedy": remedy})
+    if not groups:
+        add("warning", "no-policy-groups", "配置没有策略组；如果规则只使用内置策略，仍可能是有效的直连配置。", "确认规则去向符合目标客户端；需要选择节点时添加策略组。")
+    if any(isinstance(group, dict) and not group.get("proxies") and not (group.get("use") or group.get("include-all") or group.get("include-all-proxies") or group.get("include-all-providers")) for group in groups):
+        add("error", "empty-policy-group", "存在没有静态成员或动态成员来源的策略组。", "为该策略组添加节点、DIRECT/REJECT，或配置有效的 provider 来源。")
+    if any(isinstance(group, dict) and (group.get("use") or group.get("include-all") or group.get("include-all-proxies") or group.get("include-all-providers")) for group in groups):
+        add("warning", "dynamic-members", "部分策略组成员由客户端运行时加载，网页预览和静态成员检查无法完整展示。", "在目标客户端加载 provider 后再次检查策略组和节点数量。")
+    protocol_names = sorted({str(proxy.get("type")) for proxy in proxies if isinstance(proxy, dict) and proxy.get("type")})
+    legacy_protocols = {"anytls", "socks5-tls"}
+    if target == "clash-meta-legacy" and any(name in legacy_protocols for name in protocol_names):
+        names = ", ".join(name for name in protocol_names if name in legacy_protocols)
+        add("warning", "legacy-protocol", f"配置包含旧版 Clash 可能不支持或行为不同的协议：{names}。", "使用 Mihomo/FlClash，或移除这些节点后再导出给旧版 Clash。")
+    if any(isinstance(rule, str) and rule.split(",", 1)[0] in {"GEOSITE", "GEOIP", "RULE-SET"} for rule in rules):
+        add("warning", "advanced-rules", "配置使用 GEOSITE、GEOIP 或 RULE-SET 规则，客户端需要对应资源或规则集支持。", "确认目标客户端已启用匹配资源，并检查资源下载和更新权限。")
+    if providers:
+        if any(isinstance(item, dict) and item.get("format") == "mrs" for item in providers.values()):
+            add("warning", "mrs-rule-provider", "配置使用 MRS 规则集格式，部分旧客户端无法读取。", "优先使用 Mihomo/FlClash，或将规则集改为 YAML/TEXT。")
+    dns = config.get("dns") if isinstance(config.get("dns"), dict) else {}
+    if dns.get("enhanced-mode") == "fake-ip":
+        add("warning", "fake-ip", "DNS 使用 fake-ip，客户端需要支持 fake-ip 并正确处理排除域名。", "在目标客户端验证 DNS、局域网域名和需要真实地址的应用。")
+    if config.get("tun") or config.get("listeners"):
+        add("warning", "runtime-features", "配置包含 TUN 或 listeners 等运行时功能，网页结构检查不能证明权限、路由和流量行为。", "在目标客户端以所需权限启动，并实测 DNS、TCP/UDP 和系统路由。")
+    if not proxies and not any(isinstance(group, dict) and (group.get("use") or group.get("include-all") or group.get("include-all-proxies") or group.get("include-all-providers")) for group in groups):
+        add("warning", "no-proxies", "配置没有内置节点，策略组默认只能使用 DIRECT/REJECT。", "导入节点或配置 proxy-provider 后再用于代理流量。")
+    return {"target": target, "diagnostics": diagnostics}
+
+
+def preview_config(config, target="mihomo"):
     protocols = {}
     for node in config.get("proxies", []):
         kind = str(node.get("type", "unknown"))
@@ -360,7 +396,7 @@ def preview_config(config):
         icon = group.get("icon", "")
         groups.append({"name": name if isinstance(name, str) and name else "未命名策略组", "type": kind if isinstance(kind, str) else "unknown", "count": len(members), "hidden": group.get("hidden") is True, "members": members, "icon": icon if isinstance(icon, str) and (icon.startswith("https://") or icon.startswith("data:image/")) else "", "dynamic": bool(group.get("use") or group.get("include-all") or group.get("include-all-proxies") or group.get("include-all-providers"))})
     providers = config.get("rule-providers", {})
-    return {"node_count": len(config.get("proxies", [])), "protocols": protocols, "groups": groups, "rules": config.get("rules", []), "provider_count": len(providers) if isinstance(providers, dict) else 0}
+    return {"node_count": len(config.get("proxies", [])), "protocols": protocols, "groups": groups, "rules": config.get("rules", []), "provider_count": len(providers) if isinstance(providers, dict) else 0, "target": target, "diagnostics": diagnose_config(config, target)["diagnostics"]}
 
 
 def import_config(payload):
@@ -487,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(200, (ROOT / name).read_bytes() if name else b"ok", kind)
 
     def do_POST(self):
-        if self.path not in {"/api/generate", "/api/nodes", "/api/chain-nodes", "/api/preview", "/api/fetch-subscription", "/api/short-link", "/api/short-link-revoke", "/api/import-parse", "/api/import-preview", "/api/import-export"}:
+        if self.path not in {"/api/generate", "/api/nodes", "/api/chain-nodes", "/api/preview", "/api/diagnose", "/api/fetch-subscription", "/api/short-link", "/api/short-link-revoke", "/api/import-parse", "/api/import-preview", "/api/import-export"}:
             return self.respond(404, b"Not found", "text/plain")
         try:
             lengths = self.headers.get_all("Content-Length", [])
@@ -503,10 +539,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("request must be an object")
             if self.path == "/api/import-parse":
                 content = json.dumps({"config": import_config(payload)}, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            elif self.path == "/api/diagnose":
+                config = payload.get("config")
+                validate_import(config)
+                content = json.dumps(diagnose_config(config, payload.get("target", "mihomo")), ensure_ascii=False).encode("utf-8")
             elif self.path in {"/api/import-preview", "/api/import-export"}:
                 config = payload.get("config")
                 validate_import(config)
-                content = (json.dumps(preview_config(config), ensure_ascii=False).encode("utf-8") if self.path == "/api/import-preview" else yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode("utf-8"))
+                content = (json.dumps(preview_config(config, payload.get("target", "mihomo")), ensure_ascii=False).encode("utf-8") if self.path == "/api/import-preview" else yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode("utf-8"))
             elif self.path == "/api/short-link":
                 if short_store is None:
                     raise ValueError("short links unavailable")
@@ -544,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(400, b'{"error":"invalid_input"}', "application/json")
         except Exception:
             return self.respond(500, b'{"error":"generation_failed"}', "application/json")
-        kind = "text/plain; charset=utf-8" if self.path == "/api/fetch-subscription" else "application/json; charset=utf-8" if self.path in {"/api/nodes", "/api/chain-nodes", "/api/preview", "/api/short-link", "/api/short-link-revoke", "/api/import-parse", "/api/import-preview"} else "application/yaml; charset=utf-8"
+        kind = "text/plain; charset=utf-8" if self.path == "/api/fetch-subscription" else "application/json; charset=utf-8" if self.path in {"/api/nodes", "/api/chain-nodes", "/api/preview", "/api/diagnose", "/api/short-link", "/api/short-link-revoke", "/api/import-parse", "/api/import-preview"} else "application/yaml; charset=utf-8"
         self.respond(200, content, kind)
 
 

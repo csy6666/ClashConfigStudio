@@ -630,6 +630,7 @@ document.querySelector('main').addEventListener('click', event => {
 });
 function showPreview(data) {
   clientGroups = data.groups; clientSelections.clear(); renderClientPreview();
+  renderDiagnostics(data.diagnostics || [], data.target || document.querySelector('#diagnostic-target')?.value || 'mihomo', '#preview-diagnostics');
   const section = document.querySelector('#preview-result');
   const protocolSummary = Object.entries(data.protocols).map(([name, count]) => `${name} ${count}`).join('，');
   document.querySelector('#preview-stats').textContent = `输出节点 ${data.node_count} 个，策略组 ${data.groups.length} 个，规则 ${data.rules.length} 条，远程规则集 ${data.provider_count} 个${protocolSummary ? '；协议：' + protocolSummary : ''}`;
@@ -639,6 +640,15 @@ function showPreview(data) {
   groups.replaceChildren(...data.groups.map(group => { const li = document.createElement('li'); li.textContent = `${group.name} · ${group.type} · ${group.count} 项${group.hidden ? ' · 隐藏' : ''}`; return li; }));
   rules.replaceChildren(...data.rules.map(rule => { const li = document.createElement('li'); li.textContent = rule; return li; }));
   section.hidden = false;
+}
+function renderDiagnostics(diagnostics, target, selector = '#preview-diagnostics') {
+  const host = document.querySelector(selector);
+  if (!host) return;
+  host.replaceChildren();
+  host.hidden = !diagnostics.length;
+  if (!diagnostics.length) return;
+  const title = document.createElement('strong'); title.textContent = `兼容性诊断 · ${target === 'clash-meta-legacy' ? '旧版 Clash Meta' : target === 'generic' ? '通用结构' : 'Mihomo / FlClash'}`; host.append(title);
+  for (const item of diagnostics) { const row=document.createElement('div'); row.className=`diagnostic-item diagnostic-${item.level}`; const label=document.createElement('strong'); label.textContent=item.level==='error'?'阻止': '提示'; const message=document.createElement('span'); message.textContent=`${item.message} 建议：${item.remedy}`; row.append(label,message); host.append(row); }
 }
 async function submitConfig(event, action) {
   const previewOnly = action === 'preview', shortOnly = action === 'short', linkOnly = action === 'link' || shortOnly;
@@ -722,7 +732,20 @@ async function submitConfig(event, action) {
       linkOptions = {...options, excluded_node_ids: options.excluded_node_indices.map(index => loadedNodes[index].id), node_renames_by_id: options.node_renames.map(item => ({node_id:loadedNodes[item.index].id, name:item.name}))};
       delete linkOptions.excluded_node_indices; delete linkOptions.node_renames;
     }
-    const response = await fetch(previewOnly || linkOnly ? '/api/preview' : '/api/generate', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mode: selected('mode'), preset: document.querySelector('#advanced-preset').value || selected('preset'), sources: selected('mode') === 'nodes' ? sourceContents() : [], options:linkOnly ? linkOptions : options}) });
+    const requestPayload = {mode: selected('mode'), preset: document.querySelector('#advanced-preset').value || selected('preset'), sources: selected('mode') === 'nodes' ? sourceContents() : [], options:linkOnly ? linkOptions : options};
+    const target = document.querySelector('#diagnostic-target')?.value || 'mihomo';
+    let response;
+    if (!previewOnly && !linkOnly) {
+      const diagnosticResponse = await fetch('/api/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...requestPayload, target})});
+      if (!diagnosticResponse.ok) throw new Error('兼容性诊断失败，请检查配置后重试。');
+      const diagnosticData = await diagnosticResponse.json();
+      if (revision !== previewRevision || target !== document.querySelector('#diagnostic-target').value) throw new Error('配置或目标客户端已更改，请重新操作。');
+      renderDiagnostics(diagnosticData.diagnostics || [], target);
+      if ((diagnosticData.diagnostics || []).some(item => item.level === 'error')) throw new Error('兼容性诊断发现阻止项，请先处理诊断中的问题。');
+      response = await fetch('/api/generate', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(requestPayload) });
+    } else {
+      response = await fetch('/api/preview', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...requestPayload, target}) });
+    }
     if (!response.ok) {
       let errorCode; try { errorCode = (await response.json()).error; } catch { /* Keep the generic error. */ }
       if (errorCode === 'invalid_custom_rule') throw new Error('自定义规则无效：请检查域名、IP 网段类型及规则去向。');
@@ -754,6 +777,7 @@ async function submitConfig(event, action) {
       document.querySelector('#link-status').textContent = shortOnly ? '短链接已创建。请保存到订阅中心以保留撤销凭据，再在客户端验证。' : '链接已创建；请在客户端更新以验证来源和网络。';
       status.textContent = '更新链接已创建。'; return;
     }
+    if (revision !== previewRevision) throw new Error('配置已更改，请重新操作。');
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement('a'); link.href = url; link.download = 'clash-config.yaml'; link.click(); URL.revokeObjectURL(url);
     status.textContent = '配置已生成并下载。';
@@ -762,6 +786,7 @@ async function submitConfig(event, action) {
 }
 document.querySelector('#preview').addEventListener('click', event => submitConfig(event, 'preview'));
 document.querySelector('#generate').addEventListener('click', event => submitConfig(event, 'download'));
+document.querySelector('#diagnostic-target')?.addEventListener('change', () => { if (clientGroups) invalidatePreview(); });
 document.querySelector('#create-link').addEventListener('click', event => submitConfig(event, 'link'));
 document.querySelector('#create-short-link').addEventListener('click', event => submitConfig(event, 'short'));
 document.querySelector('#copy-link').addEventListener('click', async () => {

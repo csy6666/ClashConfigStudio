@@ -1,10 +1,22 @@
 import unittest
 
 import yaml
-from app import generate, parse_nodes, preview, RULE_PRESETS
+from app import diagnose_config, generate, parse_nodes, preview, RULE_PRESETS
 
 
 class GenerateTests(unittest.TestCase):
+    def test_diagnostics_are_target_specific_non_mutating_and_redacted(self):
+        import copy, json
+        config = {'proxies':[{'name':'private-node','type':'anytls','server':'secret.example','password':'secret-password'}], 'proxy-groups':[{'name':'group','type':'select','proxies':['private-node']}], 'rules':['MATCH,group']}
+        original = copy.deepcopy(config)
+        legacy = diagnose_config(config, 'clash-meta-legacy')
+        self.assertIn('legacy-protocol', [item['code'] for item in legacy['diagnostics']])
+        self.assertNotIn('legacy-protocol', [item['code'] for item in diagnose_config(config, 'mihomo')['diagnostics']])
+        self.assertNotIn('secret', json.dumps(legacy))
+        self.assertEqual(config, original)
+        self.assertEqual(diagnose_config({'rules':['MATCH,DIRECT']})['diagnostics'][0]['level'], 'warning')
+        self.assertIn('empty-policy-group', [item['code'] for item in diagnose_config({'proxy-groups':[{'name':'empty','type':'select','proxies':[]}]})['diagnostics']])
+        with self.assertRaises(ValueError): diagnose_config(config, 'unsupported')
     def test_preset_rules_do_not_reference_removed_groups(self):
         for preset in RULE_PRESETS:
             with self.subTest(preset=preset):

@@ -2158,6 +2158,17 @@ body.subscription-mode .toc-trigger {
 .subscription-dialog form > label, .subscription-dialog > div > label:not(.file-button) { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
 .subscription-dialog input, .subscription-dialog textarea { width: 100%; background: var(--surface-muted); color: var(--text); }
 .subscription-dialog textarea { resize: vertical; overflow-wrap: anywhere; }
+.diagnostic-target-label { display: block; margin: 12px 0 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.diagnostic-target { min-height: 36px; max-width: 300px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.generate-actions .diagnostic-target-label { display: inline; margin: 0; white-space: nowrap; }
+.generate-actions .diagnostic-target { max-width: 190px; min-height: 34px; }
+.diagnostics { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.diagnostics[hidden] { display: none; }
+.diagnostics > strong { font-size: 12px; }
+.diagnostic-item { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 8px 10px; border-left: 3px solid var(--gold); background: var(--surface); color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.diagnostic-item strong { color: var(--gold); }
+.diagnostic-error { border-left-color: var(--danger, #b54747); }
+.diagnostic-error strong { color: var(--danger, #b54747); }
 .subscription-dialog .button-row { justify-content: flex-end; margin-top: 18px; }
 @media (max-width: 520px) {
   .subscription-center { margin-top: 24px; }
@@ -3971,6 +3982,10 @@ body.import-mode #import-editor-section {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+
+  .generate-actions .diagnostic-target-label { grid-column: 1; align-self: center; }
+  .generate-actions .diagnostic-target { grid-column: 2; width: 100%; max-width: none; }
+  .generate-actions #preview, .generate-actions #generate { grid-row: 2; }
 
   #generate {
     min-width: 0;

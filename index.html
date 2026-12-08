@@ -234,6 +234,9 @@
             <div id="import-panel-groups" class="import-panel" role="tabpanel" hidden></div>
             <div id="import-panel-rules" class="import-panel" role="tabpanel" hidden></div>
             <div id="import-panel-nodes" class="import-panel" role="tabpanel" hidden></div>
+            <label class="field diagnostic-target-label" for="import-diagnostic-target">目标客户端诊断</label>
+            <select id="import-diagnostic-target" class="diagnostic-target"><option value="mihomo">Mihomo / FlClash</option><option value="clash-meta-legacy">旧版 Clash Meta</option><option value="generic">通用结构提示</option></select>
+            <div id="import-diagnostics" class="diagnostics" hidden></div>
             <div class="button-row"><button id="import-preview" type="button" class="button button--secondary">预览配置</button><button id="import-export" type="button" class="button button--accent">下载编辑后的配置</button></div>
           </div>
         </div>
@@ -727,6 +730,7 @@
 </footer>
 
 <div class="action-bar" role="region" aria-label="生成操作">
+  <div id="preview-diagnostics" class="diagnostics shell" hidden></div>
   <div class="shell action-bar-inner">
     <div class="action-status">
       <span class="status-pulse" aria-hidden="true"></span>
@@ -734,6 +738,8 @@
       <span id="dirty-chip" class="dirty-chip" hidden>未保存</span>
     </div>
     <div class="generate-actions">
+      <label class="diagnostic-target-label" for="diagnostic-target">目标客户端</label>
+      <select id="diagnostic-target" class="diagnostic-target"><option value="mihomo">Mihomo / FlClash</option><option value="clash-meta-legacy">旧版 Clash Meta</option><option value="generic">通用结构提示</option></select>
       <button id="preview" class="button button--secondary" type="button" title="预览配置（Ctrl + Enter）">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
         预览配置
