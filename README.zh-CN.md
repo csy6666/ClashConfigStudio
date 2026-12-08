@@ -18,7 +18,17 @@ docker compose up -d --build
 docker compose ps
 ```
 
-默认端口只监听服务器本机。如需通过网络访问，请自行配置 HTTPS、访问控制、限流及出站网络限制。内置服务没有账户登录功能；示例 Nginx 配置需要修改后才能使用。具体部署保护要求见 [英文说明](README.md#deployment-preparation)。
+默认端口只监听服务器本机。`nginx.example.conf` 提供默认开启的 HTTP Basic 访问控制：编辑页面和管理 API 需要用户名密码，订阅客户端读取 `/sub/<token>` 和 `/s/<id>` 不需要登录。部署前安装 Nginx 和 `apache2-utils`，在服务器上执行：
+
+```sh
+sudo install -d -m 0750 /etc/clash-config-studio
+sudo htpasswd -c /etc/clash-config-studio/htpasswd studio
+sudo chgrp www-data /etc/clash-config-studio /etc/clash-config-studio/htpasswd
+sudo chmod 0640 /etc/clash-config-studio/htpasswd
+sudo -u www-data test -r /etc/clash-config-studio/htpasswd
+```
+
+上述命令适用于 Debian/Ubuntu 的 Nginx 用户和组 `www-data`，其他发行版请替换为实际工作进程身份。按提示输入强密码，确保 Nginx 工作进程用户能够读取密码文件并访问目录；新增用户时不要加 `-c`，否则会覆盖已有用户。修改示例中的域名、证书和上游端口，启用前执行 `sudo nginx -t`。访问 `/` 和 `/api/options` 应先返回 401，输入正确凭据后才可使用编辑器。订阅链接本身相当于访问凭据，任何持有者都能读取配置，普通更新链接还包含可逆编码的上游地址，必须妥善保管并使用 HTTPS。服务本身没有账户系统，不要将后端端口暴露到公网；Basic 认证也不提供多用户数据隔离。Cloudflare 等反向代理环境还需按可信代理网络配置真实客户端 IP、限流、出站限制和日志保护。完整说明见 [英文部署说明](README.md#deployment-preparation)。
 
 ## 使用
 
