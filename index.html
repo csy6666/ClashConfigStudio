@@ -58,8 +58,16 @@
       <div><h1 id="subscription-title">订阅中心</h1><p>本机保存的订阅链接 <span id="subscription-count"></span></p></div>
       <div class="button-row"><button id="subscription-backup-open" type="button" class="button button--secondary">加密备份</button><button id="subscription-add" type="button" class="button primary">＋ 添加订阅</button></div>
     </div>
-    <p class="subscription-privacy">链接明文保存在当前浏览器，可能包含凭据。删除记录不会撤销订阅链接。</p>
+    <p class="subscription-privacy">链接、标签和检测时间保存在当前浏览器。链接可能包含凭据；删除记录不会撤销订阅链接。</p>
     <label class="subscription-search"><span class="sr-only">搜索订阅</span><input id="subscription-search" type="search" placeholder="搜索名称或域名"></label>
+    <div class="subscription-toolbar">
+      <label class="subscription-sort">排序<select id="subscription-sort"><option value="updated-desc">最近更新</option><option value="name-asc">名称 A–Z</option><option value="name-desc">名称 Z–A</option><option value="checked-desc">最近检测</option></select></label>
+      <label class="subscription-tag-filter">分类筛选<select id="subscription-tag-filter"><option value="">全部分类</option></select></label>
+      <label class="subscription-select-all"><input id="subscription-select-all" type="checkbox"> 选择当前结果</label>
+      <button id="subscription-bulk-check" type="button" class="button button--secondary" disabled>批量检测</button>
+      <button id="subscription-bulk-delete" type="button" class="button button--secondary" disabled>批量删除</button>
+      <span id="subscription-selection-count" class="subscription-selection-count" aria-live="polite"></span>
+    </div>
     <p id="subscription-center-status" class="status-note" role="status" aria-live="polite"></p>
     <p id="subscription-empty" class="subscription-empty">还没有保存的订阅。</p>
     <div id="subscription-list" class="subscription-list"></div>
@@ -75,6 +83,7 @@
       <form id="subscription-form">
         <h2 id="subscription-dialog-title">添加订阅</h2>
         <label for="subscription-name">名称</label><input id="subscription-name" maxlength="64" required autocomplete="off">
+        <label for="subscription-tags">分类标签</label><input id="subscription-tags" maxlength="206" placeholder="例如：工作, 日本" autocomplete="off"><small class="hint">最多 8 个标签，用逗号分隔；每个标签最多 24 个字符。</small>
         <label for="subscription-link">订阅链接</label><textarea id="subscription-link" required spellcheck="false" autocomplete="off" rows="3"></textarea>
         <p id="subscription-form-status" class="status-note" role="status"></p>
         <div class="button-row"><button type="button" id="subscription-cancel" class="button button--secondary">取消</button><button type="submit" class="button primary">保存</button></div>

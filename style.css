@@ -2130,6 +2130,11 @@ body.subscription-mode .toc-trigger {
 .subscription-privacy { margin: 22px 0 18px; padding: 10px 12px; border-left: 3px solid var(--gold); background: var(--surface-muted); color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .subscription-search { display: block; max-width: 360px; }
 .subscription-search input { width: 100%; background: var(--surface); color: var(--text); }
+.subscription-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.subscription-toolbar label { display: grid; gap: 4px; color: var(--text-muted); font-size: 11px; }
+.subscription-toolbar select { min-width: 130px; min-height: 36px; padding: 6px 28px 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.subscription-select-all { display: flex !important; align-items: center; min-height: 36px; gap: 6px !important; }
+.subscription-selection-count { min-height: 36px; display: flex; align-items: center; color: var(--text-muted); font-size: 12px; }
 .subscription-empty { padding: 38px 0; color: var(--text-muted); font-size: 14px; }
 .subscription-list { margin-top: 16px; border-top: 1px solid var(--border); }
 .subscription-row-item { display: flex; align-items: center; gap: 14px; padding: 15px 4px; border-bottom: 1px solid var(--border); }
@@ -2138,7 +2143,11 @@ body.subscription-mode .toc-trigger {
 .subscription-row-body strong, .subscription-meta { overflow-wrap: anywhere; }
 .subscription-row-body strong { font-size: 14px; }
 .subscription-meta { color: var(--text-muted); font-size: 12px; }
+.subscription-tags { color: var(--accent-strong); font-size: 12px; overflow-wrap: anywhere; }
 .subscription-check-result { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.subscription-check-result.is-success { color: var(--success, #21845a); }
+.subscription-check-result.is-failure { color: var(--danger, #b54747); }
+.subscription-select { flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
 .subscription-actions { display: flex; flex: none; gap: 4px; }
 .subscription-icon-button { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .subscription-icon-button:hover { background: var(--surface-muted); border-color: var(--border); color: var(--text); }
@@ -2159,6 +2168,10 @@ body.subscription-mode .toc-trigger {
   .subscription-mark { flex-basis: 32px; width: 32px; height: 32px; }
   .subscription-actions { gap: 0; }
   .subscription-icon-button { width: 28px; height: 36px; }
+  .subscription-toolbar { align-items: stretch; }
+  .subscription-toolbar label { flex: 1 1 130px; }
+  .subscription-toolbar select { width: 100%; }
+  .subscription-toolbar > .button { flex: 1 1 120px; }
   .center-nav-item { padding-inline: 6px; gap: 3px; }
 }
 @media (max-width: 360px) {
