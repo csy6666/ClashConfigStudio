@@ -56,13 +56,21 @@
   <section id="subscription-center" class="subscription-center" hidden data-no-invalidate aria-labelledby="subscription-title">
     <div class="subscription-heading">
       <div><h1 id="subscription-title">订阅中心</h1><p>本机保存的订阅链接 <span id="subscription-count"></span></p></div>
-      <button id="subscription-add" type="button" class="button primary">＋ 添加订阅</button>
+      <div class="button-row"><button id="subscription-backup-open" type="button" class="button button--secondary">加密备份</button><button id="subscription-add" type="button" class="button primary">＋ 添加订阅</button></div>
     </div>
     <p class="subscription-privacy">链接明文保存在当前浏览器，可能包含凭据。删除记录不会撤销订阅链接。</p>
     <label class="subscription-search"><span class="sr-only">搜索订阅</span><input id="subscription-search" type="search" placeholder="搜索名称或域名"></label>
     <p id="subscription-center-status" class="status-note" role="status" aria-live="polite"></p>
     <p id="subscription-empty" class="subscription-empty">还没有保存的订阅。</p>
     <div id="subscription-list" class="subscription-list"></div>
+    <dialog id="subscription-backup-dialog" class="subscription-dialog" aria-labelledby="subscription-backup-title">
+      <div><h2 id="subscription-backup-title">订阅加密备份</h2>
+        <p class="hint">密码丢失后无法恢复。导入时已有链接会跳过，不会覆盖本机记录。</p>
+        <label for="subscription-backup-password">备份密码（12 至 256 个字符）</label><input id="subscription-backup-password" type="password" minlength="12" maxlength="256" autocomplete="new-password">
+        <p id="subscription-backup-status" class="status-note" role="status"></p>
+        <div class="button-row"><button id="subscription-backup-close" type="button" class="button button--secondary">关闭</button><button id="subscription-backup-export" type="button" class="button button--secondary">导出备份</button><label class="file-button" for="subscription-backup-import">导入备份</label><input id="subscription-backup-import" type="file" accept=".json,application/json" hidden></div>
+      </div>
+    </dialog>
     <dialog id="subscription-dialog" class="subscription-dialog" aria-labelledby="subscription-dialog-title">
       <form id="subscription-form">
         <h2 id="subscription-dialog-title">添加订阅</h2>
@@ -597,7 +605,7 @@
         <div class="card-body">
           <div class="warning">
             <strong>链接包含订阅凭证</strong>
-            <p>任何持有链接的人都能解码并读取原订阅地址和配置，切勿公开分享；需在订阅源处撤销原地址才能使旧链接失效。更新时所选节点若发生变化、消失或重复，更新可能失败；订阅新增节点默认会加入配置。目前仅支持一个订阅地址。</p>
+            <p>任何持有链接的人都能解码并读取原订阅地址和配置，切勿公开分享；需在订阅源处撤销原地址才能使旧链接失效。更新时所选节点若发生变化、消失或重复，更新可能失败；订阅新增节点默认会加入配置。最多支持 8 个已读取的 HTTPS 订阅地址，手动或文件来源不能自动刷新。</p>
             <p>创建短链接时，服务器会长期保存加密的订阅地址和配置映射，并保管解密密钥；服务器管理员有能力解密，持有短链接的人也可以获取配置。请勿公开分享。</p>
           </div>
           <label class="check-inline"><input id="link-consent" type="checkbox"> 我了解链接包含可读取的订阅地址及配置</label>

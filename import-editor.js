@@ -37,6 +37,19 @@
   }
   function move(items, index, delta, refresh) { const next = index + delta; if (next < 0 || next >= items.length) return; [items[index], items[next]] = [items[next], items[index]]; markChanged(); refresh(); }
   function command(text, label, callback, disabled = false) { const button = node('button', text, 'remove-rule'); button.type = 'button'; button.title = label; button.setAttribute('aria-label', label); button.disabled = disabled; button.addEventListener('click', callback); return button; }
+  function groupReaches(groups, start, target) {
+    const pending = [start], visited = new Set();
+    while (pending.length) {
+      const name = pending.pop();
+      if (name === target) return true;
+      if (visited.has(name)) continue;
+      visited.add(name);
+      for (const group of groups) if (group.name === name && Array.isArray(group.proxies)) {
+        for (const member of group.proxies) if (typeof member === 'string') pending.push(member);
+      }
+    }
+    return false;
+  }
   function renderGroups() {
     const host = $('#import-panel-groups'); host.replaceChildren(); const groups = config['proxy-groups'] || [];
     if (!groups.length) { host.append(node('p', '原配置没有策略组。', 'hint')); return; }
@@ -51,7 +64,7 @@
         }
         body.append(node('p', '策略成员', 'field'), members); drawMembers();
         const available = [...new Set(['DIRECT','REJECT',...(config.proxies || []).map(n => n.name),...groups.map(g => g.name)].filter(n => typeof n === 'string' && n !== group.name))];
-        const addRow = node('div', undefined, 'import-add-row'); const choices = selectValue(available, available[0]); const add = node('button','添加成员','button button--secondary'); add.type = 'button'; add.addEventListener('click', () => { if (!group.proxies.includes(choices.value)) { group.proxies.push(choices.value); markChanged(); drawMembers(); } }); addRow.append(choices,add); body.append(addRow);
+        const addRow = node('div', undefined, 'import-add-row'); const choices = selectValue(available, available[0]); const add = node('button','添加成员','button button--secondary'); add.type = 'button'; add.addEventListener('click', () => { if (!group.proxies.includes(choices.value)) { if (typeof group.name === 'string' && groupReaches(groups, choices.value, group.name)) { note.textContent = '无法添加：策略组引用会形成循环。'; return; } group.proxies.push(choices.value); markChanged(); drawMembers(); } }); addRow.append(choices,add); body.append(addRow);
       } else body.append(node('p', '该策略组使用其他成员方式，原配置会保留。', 'hint'));
       section.append(body); host.append(section);
     });
@@ -83,16 +96,63 @@
     host.append(node('h3','节点'));
     if (!config.proxies?.length) host.append(node('p','无内置节点','hint'));
     (config.proxies || []).forEach(proxy=>{ const item=node('details',undefined,'import-group'); item.append(node('summary',`${proxy.name || '未命名节点'} · ${proxy.type || '未知类型'}`)); const fields=node('div',undefined,'provider-fields'); inputField(fields,proxy,'server','服务器地址'); inputField(fields,proxy,'port','端口','number'); item.append(fields); host.append(item); });
-    for (const [title, data] of [['节点订阅资源',config['proxy-providers']], ['规则资源',config['rule-providers']]]) {
-      host.append(node('h3',title)); const list = node('ul', undefined, 'import-resource-list');
-      const names = Array.isArray(data) ? data.map(item => typeof item.name === 'string' ? item.name : '未命名节点') : data && typeof data === 'object' ? Object.keys(data) : [];
-      if (!names.length) list.append(node('li','无')); else names.forEach(name=>list.append(node('li',name))); host.append(list);
+    function providerField(parent, object, key, label, type) {
+      if (!Object.hasOwn(object, key)) return;
+      const value = object[key];
+      if ((type === 'checkbox' && typeof value !== 'boolean') || (type === 'number' && !Number.isSafeInteger(value)) || (type !== 'checkbox' && type !== 'number' && typeof value !== 'string')) return;
+      const input = node('input'); input.type = type === 'url' ? 'url' : type;
+      if (type === 'checkbox') input.checked = value; else input.value = value;
+      if (type === 'number') { input.min = '0'; input.max = '2147483647'; input.step = '1'; }
+      input.addEventListener('change', () => {
+        let next = type === 'checkbox' ? input.checked : type === 'number' ? Number(input.value) : input.value.trim();
+        let valid = true;
+        if (type === 'number') valid = input.value !== '' && Number.isSafeInteger(next) && next >= 0 && next <= 2147483647;
+        if (type === 'text' || type === 'url') valid = next.length > 0 && !/[\x00-\x1f\x7f]/.test(next);
+        if (valid && type === 'url') { try { const parsed = new URL(next); valid = ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname); } catch { valid = false; } }
+        if (!valid) { if (type === 'checkbox') input.checked = object[key]; else input.value = object[key]; note.textContent = '资源字段无效，请检查地址、路径或时间间隔。'; return; }
+        if (next !== object[key]) { object[key] = next; markChanged(); }
+      });
+      parent.append(controlLabel(label, input));
+    }
+    for (const [title, data, isProxy] of [['节点订阅资源',config['proxy-providers'],true], ['规则资源',config['rule-providers'],false]]) {
+      host.append(node('h3',title));
+      if (!data || typeof data !== 'object' || Array.isArray(data)) { host.append(node('p', data == null ? '无' : '资源格式未识别，原样保留。', 'hint')); continue; }
+      const entries = Object.entries(data);
+      if (!entries.length) { host.append(node('p','无','hint')); continue; }
+      entries.forEach(([name, provider]) => {
+        const item = node('details', undefined, 'import-group import-provider');
+        item.append(node('summary', name));
+        if (!provider || typeof provider !== 'object' || Array.isArray(provider)) { item.append(node('p','资源格式未识别，原样保留。','hint')); host.append(item); return; }
+        const fields = node('div', undefined, 'provider-fields');
+        if (typeof provider.type === 'string') fields.append(node('p', '类型：' + provider.type, 'hint'));
+        providerField(fields, provider, 'url', '资源地址', 'url');
+        providerField(fields, provider, 'path', '本地路径', 'text');
+        providerField(fields, provider, 'interval', '更新间隔（秒）', 'number');
+        if (isProxy && provider['health-check'] && typeof provider['health-check'] === 'object' && !Array.isArray(provider['health-check'])) {
+          const health = provider['health-check'];
+          providerField(fields, health, 'enable', '启用健康检查', 'checkbox');
+          providerField(fields, health, 'url', '健康检查地址', 'url');
+          providerField(fields, health, 'interval', '健康检查间隔（秒）', 'number');
+          providerField(fields, health, 'lazy', '按需健康检查', 'checkbox');
+        }
+        item.append(fields); host.append(item);
+      });
     }
   }
   function render() { $('#import-summary').textContent = `节点 ${(config.proxies || []).length} 个 · 策略组 ${(config['proxy-groups'] || []).length} 个 · 规则 ${(config.rules || []).length} 条`; renderBasic(); renderDns(); renderGroups(); renderRules(); renderNodes(); }
   document.querySelectorAll('[data-import-tab]').forEach(button => button.addEventListener('click', () => { document.querySelectorAll('[data-import-tab]').forEach(tab => tab.setAttribute('aria-selected', String(tab === button))); document.querySelectorAll('.import-panel').forEach(panel => { panel.hidden = panel.id !== 'import-panel-' + button.dataset.importTab; }); }));
   function invalidateInput() { revision++; invalidatePreview(); config=null; $('#import-workspace').hidden=true; }
-  $('#import-file').addEventListener('change', async event => { const file=event.target.files[0]; if (!file) return; if (file.size > 1500000) { note.textContent='文件过大，最大支持 1.5 MB。'; return; } content.value=await file.text(); invalidateInput(); note.textContent='文件已读取，请解析配置。'; });
+  $('#import-file').addEventListener('change', async event => {
+    const input = event.currentTarget, file = input.files[0]; if (!file) return;
+    if (file.size > 1500000) { note.textContent='文件过大，最大支持 1.5 MB。'; input.value=''; return; }
+    const current = revision, before = content.value;
+    try {
+      const text = await file.text();
+      if (revision !== current || content.value !== before || input.files[0] !== file) { note.textContent='输入已变化，未覆盖当前内容。'; return; }
+      content.value = text; invalidateInput(); note.textContent='文件已读取，请解析配置。';
+    } catch { note.textContent='文件读取失败，请重试。'; }
+    finally { if (input.files[0] === file) input.value = ''; }
+  });
   content.addEventListener('input', invalidateInput);
   $('#import-fetch').addEventListener('click', async event => {
     const button=event.currentTarget, url=$('#import-url').value.trim(), before=content.value; const current=revision; button.disabled=true; note.textContent='正在读取远程配置...';

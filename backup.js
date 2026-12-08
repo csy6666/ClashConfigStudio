@@ -24,8 +24,9 @@ async function backupKey(password, salt, usage) {
 function validateBackupProfile(profile) {
   const draft = profile?.draft;
   if (!profile || typeof profile.name !== 'string' || !profile.name.trim() || profile.name !== profile.name.trim() || profile.name.length > 64 || /[\x00-\x1f\x7f]/.test(profile.name) || !draft || draft.version !== 1 || !['template','nodes'].includes(draft.mode) || !['standard','global'].includes(draft.preset) || typeof draft.content !== 'string' || !draft.fields || typeof draft.fields !== 'object' || !['services','regions','nodes','groups','rules'].every(key => Array.isArray(draft[key]))) throw new Error('备份中的配置格式无效。');
-  for (const key of ['providers','endpoints','chains','service_mappings','service_list_order','excluded_nodes','node_renames','additional_sources','custom_icons']) if (draft[key] !== undefined && !Array.isArray(draft[key])) throw new Error('备份中的配置格式无效。');
+  for (const key of ['providers','endpoints','chains','service_mappings','service_list_order','excluded_nodes','node_renames','additional_sources','additional_source_urls','custom_icons']) if (draft[key] !== undefined && !Array.isArray(draft[key])) throw new Error('备份中的配置格式无效。');
   if (draft.additional_sources && (draft.additional_sources.length > 7 || draft.additional_sources.some(item => typeof item !== 'string'))) throw new Error('备份中的配置格式无效。');
+  if (draft.additional_source_urls && (draft.additional_source_urls.length > 7 || draft.additional_source_urls.some(item => typeof item !== 'string'))) throw new Error('备份中的配置格式无效。');
   if (draft.nodes.length > 1000 || draft.groups.length > 32 || draft.rules.length > 100) throw new Error('备份中的配置超出限制。');
   return profile;
 }

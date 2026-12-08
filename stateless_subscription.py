@@ -31,7 +31,16 @@ def decode_link(token):
         value = json.loads(raw.decode("utf-8"))
     except (binascii.Error, UnicodeError, json.JSONDecodeError):
         raise SubscriptionLinkError("invalid link") from None
-    if not isinstance(value, dict) or set(value) != {"version", "url", "preset", "options"} or type(value["version"]) is not int or value["version"] not in (1, 2) or not isinstance(value["preset"], str) or not isinstance(value["options"], dict) or set(value["options"]) - (ALLOWED_OPTIONS if value["version"] == 1 else ALLOWED_V2_OPTIONS):
+    if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in (1, 2, 3):
         raise SubscriptionLinkError("invalid link")
-    validate_url(value["url"])
+    version = value["version"]
+    if set(value) != ({"version", "urls", "preset", "options"} if version == 3 else {"version", "url", "preset", "options"}) or not isinstance(value["preset"], str) or not isinstance(value["options"], dict) or set(value["options"]) - (ALLOWED_OPTIONS if version == 1 else ALLOWED_V2_OPTIONS):
+        raise SubscriptionLinkError("invalid link")
+    urls = value["urls"] if version == 3 else [value["url"]]
+    if not isinstance(urls, list) or (version == 3 and not 2 <= len(urls) <= 8):
+        raise SubscriptionLinkError("invalid link")
+    for url in urls:
+        validate_url(url)
+    if len(set(urls)) != len(urls):
+        raise SubscriptionLinkError("duplicate sources")
     return value

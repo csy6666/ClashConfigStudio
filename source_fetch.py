@@ -115,11 +115,11 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
             watchdog.cancel()
 
 
-def fetch_subscription(url):
+def fetch_subscription(url, *, deadline=None):
     if not _fetch_slots.acquire(blocking=False):
         raise FetchError("subscription fetch is busy")
     try:
-        deadline = time.monotonic() + TIMEOUT
+        deadline = min(deadline, time.monotonic() + TIMEOUT) if deadline is not None else time.monotonic() + TIMEOUT
         for hop in range(MAX_REDIRECTS + 1):
             parsed = validate_url(url)
             addresses = resolve_public(parsed.hostname, deadline)

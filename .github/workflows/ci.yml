@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Install browser
+        run: python -m playwright install --with-deps --only-shell chromium
+      - name: Run application and browser tests
+        run: python -m unittest -v
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build image
+        run: docker build -t clash-config-studio-ci .
+      - name: Start container and verify endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name studio-ci --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:18081:8081 clash-config-studio-ci
+          trap 'docker logs studio-ci; docker rm -f studio-ci >/dev/null' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:18081/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18081/healthz | grep -qx ok
+          curl --fail --silent http://127.0.0.1:18081/subscriptions.js >/dev/null
+          curl --fail --silent -H 'Content-Type: application/json' -d '{"mode":"template","preset":"global"}' http://127.0.0.1:18081/api/generate | grep -q proxy-groups
+      - name: Verify short-link persistence and revocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create studio-ci-shortlinks >/dev/null
+          trap 'docker logs studio-ci-short 2>/dev/null || true; docker rm -f studio-ci-short >/dev/null 2>&1 || true; docker volume rm studio-ci-shortlinks >/dev/null' EXIT
+          docker run --rm --user 0 -v studio-ci-shortlinks:/data --entrypoint python clash-config-studio-ci -c "import os; open('/data/key','wb').write(os.urandom(32)); os.chown('/data',10001,10001); os.chown('/data/key',10001,10001); os.chmod('/data/key',0o600)"
+          docker run -d --name studio-ci-short --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:18082:8081 -v studio-ci-shortlinks:/data -e SHORT_LINK_DIR=/data -e SHORT_LINK_KEY_FILE=/data/key clash-config-studio-ci >/dev/null
+          python - <<'PY'
+          import base64, json, subprocess, time, urllib.error, urllib.request
+
+          base = 'http://127.0.0.1:18082'
+          def wait():
+              for _ in range(30):
+                  try:
+                      if urllib.request.urlopen(base + '/healthz', timeout=1).read() == b'ok': return
+                  except (OSError, urllib.error.URLError): pass
+                  time.sleep(1)
+              raise RuntimeError('container did not become ready')
+
+          def post(path, payload):
+              request = urllib.request.Request(base + path, data=json.dumps(payload).encode(), headers={'Content-Type':'application/json'})
+              return json.load(urllib.request.urlopen(request, timeout=5))
+
+          wait()
+          payload = {'version':2, 'url':'https://example.com/sub', 'preset':'global', 'options':{}}
+          token = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
+          created = post('/api/short-link', {'token':token, 'managed':True})
+          subprocess.run(['docker', 'restart', 'studio-ci-short'], check=True, stdout=subprocess.DEVNULL)
+          wait()
+          assert post('/api/short-link-revoke', {'id':created['id'], 'revoke_key':created['revoke_key']})['revoked'] is True
+          PY

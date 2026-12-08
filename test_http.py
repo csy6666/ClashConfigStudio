@@ -173,6 +173,60 @@ custom-extension: {nested: [1, true, value]}
                     connection.close()
         self.assertEqual(fetch.call_count, 2)
 
+    def test_v3_refresh_merges_sources_and_fails_atomically(self):
+        import base64
+        import yaml
+        from source_fetch import FetchError
+        payload = {'version':3, 'urls':['https://one.example/sub', 'https://two.example/sub'], 'preset':'global', 'options':{}}
+        token = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
+        first = b'proxies: [{name: First, type: socks5, server: 192.0.2.1, port: 1080}]'
+        second = b'proxies: [{name: Second, type: socks5, server: 192.0.2.2, port: 1080}]'
+        with patch('app.fetch_subscription', side_effect=[first, second, first, FetchError('secret')]) as fetch:
+            connection = http.client.HTTPConnection(*self.address, timeout=5)
+            try:
+                connection.request('GET', '/sub/' + token)
+                response = connection.getresponse(); self.assertEqual(response.status, 200)
+                self.assertEqual([node['name'] for node in yaml.safe_load(response.read())['proxies']], ['First', 'Second'])
+                connection.request('GET', '/sub/' + token)
+                response = connection.getresponse(); self.assertEqual(response.status, 400)
+                self.assertEqual(json.loads(response.read()), {'error':'subscription_unavailable'})
+            finally:
+                connection.close()
+        self.assertEqual([call.args[0] for call in fetch.call_args_list], payload['urls'] * 2)
+        self.assertEqual(fetch.call_args_list[0].kwargs['deadline'], fetch.call_args_list[1].kwargs['deadline'])
+
+    def test_v3_refresh_limits_total_source_size(self):
+        import base64
+        payload = {'version':3, 'urls':['https://one.example/sub', 'https://two.example/sub'], 'preset':'global', 'options':{}}
+        token = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
+        with patch('app.fetch_subscription', return_value=b'x' * 1100000):
+            connection = http.client.HTTPConnection(*self.address, timeout=5)
+            try:
+                connection.request('GET', '/sub/' + token)
+                response = connection.getresponse(); self.assertEqual(response.status, 400)
+                self.assertEqual(json.loads(response.read()), {'error':'subscription_unavailable'})
+            finally:
+                connection.close()
+
+    def test_v3_keeps_node_identity_when_sources_change_order(self):
+        import base64
+        import yaml
+        from app import parse_nodes
+        source_a = 'proxies: [{name: A, type: socks5, server: 192.0.2.1, port: 1080}]'
+        source_b = 'proxies: [{name: B, type: socks5, server: 192.0.2.2, port: 1080}]'
+        node_a = parse_nodes([source_a, source_b])[0]['_node_id']
+        payload = {'version':3, 'urls':['https://one.example/sub', 'https://two.example/sub'], 'preset':'global', 'options':{'node_renames_by_id':[{'node_id':node_a, 'name':'Renamed'}]}}
+        token = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
+        with patch('app.fetch_subscription', side_effect=[source_b.encode(), source_a.encode()]):
+            connection = http.client.HTTPConnection(*self.address, timeout=5)
+            try:
+                connection.request('GET', '/sub/' + token)
+                response = connection.getresponse(); self.assertEqual(response.status, 200)
+                nodes = yaml.safe_load(response.read())['proxies']
+                self.assertEqual([(node['name'], node['server']) for node in nodes], [('B', '192.0.2.2'), ('Renamed', '192.0.2.1')])
+            finally:
+                connection.close()
+
     def test_stateless_subscription_failures_are_redacted(self):
         import base64
         raw = json.dumps({'version':1, 'url':'https://example.com/?token=secret', 'preset':'global', 'options':{}}).encode()
@@ -211,6 +265,32 @@ custom-extension: {nested: [1, true, value]}
                     response = connection.getresponse()
                     self.assertEqual(response.status, 200)
                     self.assertEqual(yaml.safe_load(response.read())['proxies'][0]['name'], 'A')
+                finally:
+                    connection.close()
+
+    def test_managed_short_link_revocation(self):
+        import base64
+        import os
+        import tempfile
+        from pathlib import Path
+        from short_links import ShortLinkStore
+        raw = json.dumps({'version':1, 'url':'https://example.com/sub', 'preset':'global', 'options':{}}).encode()
+        token = base64.urlsafe_b64encode(raw).decode().rstrip('=')
+        with tempfile.TemporaryDirectory() as directory:
+            key = Path(directory) / 'key'; key.write_bytes(os.urandom(32))
+            store = ShortLinkStore(directory, key)
+            with patch('app.short_store', store), patch('app.fetch_subscription', return_value=b'proxies: [{name: A, type: socks5, server: 192.0.2.1, port: 1080}]'):
+                connection = http.client.HTTPConnection(*self.address, timeout=3)
+                try:
+                    headers = {'Content-Type':'application/json'}
+                    connection.request('POST', '/api/short-link', json.dumps({'token':token, 'managed':True}), headers)
+                    response = connection.getresponse(); self.assertEqual(response.status, 200)
+                    created = json.loads(response.read())
+                    for secret, expected in [('A' * 43, 400), (created['revoke_key'], 200)]:
+                        connection.request('POST', '/api/short-link-revoke', json.dumps({'id':created['id'], 'revoke_key':secret}), headers)
+                        response = connection.getresponse(); self.assertEqual(response.status, expected); response.read()
+                    connection.request('GET', '/s/' + created['id'])
+                    response = connection.getresponse(); self.assertEqual(response.status, 400); response.read()
                 finally:
                     connection.close()
 

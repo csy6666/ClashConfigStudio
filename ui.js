@@ -465,7 +465,10 @@
   /* ---------- Keyboard shortcuts ---------- */
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-      const target = event.shiftKey ? document.getElementById('generate') : document.getElementById('preview');
+      if (document.body.classList.contains('subscription-mode')) return;
+      const importing = document.body.classList.contains('import-mode');
+      if (importing && document.getElementById('import-workspace').hidden) return;
+      const target = document.getElementById(importing ? (event.shiftKey ? 'import-export' : 'import-preview') : (event.shiftKey ? 'generate' : 'preview'));
       if (target && !target.disabled) {
         event.preventDefault();
         target.click();

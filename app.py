@@ -5,11 +5,12 @@ import re
 import copy
 import threading
 import ipaddress
+import time
 from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from proxy_chain import normalize_proxy_chains, node_reference_id
-from source_fetch import fetch_subscription, FetchError
+from source_fetch import fetch_subscription, FetchError, TIMEOUT as FETCH_TIMEOUT
 from stateless_subscription import decode_link, SubscriptionLinkError
 from short_links import ShortLinkStore
 
@@ -457,8 +458,20 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     token = self.path[len('/sub/'):]
                 link = decode_link(token)
-                content = fetch_subscription(link['url']).decode('utf-8-sig')
-                result = generate({'mode':'nodes', 'preset':link['preset'], 'content':content, 'options':link['options']})
+                if link['version'] == 3:
+                    deadline = time.monotonic() + FETCH_TIMEOUT
+                    sources = []
+                    size = 0
+                    for url in link['urls']:
+                        data = fetch_subscription(url, deadline=deadline)
+                        size += len(data)
+                        if size > MAX_REQUEST:
+                            raise FetchError('combined subscription sources too large')
+                        sources.append(data.decode('utf-8-sig'))
+                    result = generate({'mode':'nodes', 'preset':link['preset'], 'sources':sources, 'options':link['options']})
+                else:
+                    content = fetch_subscription(link['url']).decode('utf-8-sig')
+                    result = generate({'mode':'nodes', 'preset':link['preset'], 'content':content, 'options':link['options']})
             except (SubscriptionLinkError, FetchError, ValueError, TypeError, KeyError, UnicodeError, yaml.YAMLError):
                 return self.respond(400, b'{"error":"subscription_unavailable"}', 'application/json')
             except Exception:
@@ -474,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(200, (ROOT / name).read_bytes() if name else b"ok", kind)
 
     def do_POST(self):
-        if self.path not in {"/api/generate", "/api/nodes", "/api/chain-nodes", "/api/preview", "/api/fetch-subscription", "/api/short-link", "/api/import-parse", "/api/import-preview", "/api/import-export"}:
+        if self.path not in {"/api/generate", "/api/nodes", "/api/chain-nodes", "/api/preview", "/api/fetch-subscription", "/api/short-link", "/api/short-link-revoke", "/api/import-parse", "/api/import-preview", "/api/import-export"}:
             return self.respond(404, b"Not found", "text/plain")
         try:
             lengths = self.headers.get_all("Content-Length", [])
@@ -495,9 +508,20 @@ class Handler(BaseHTTPRequestHandler):
                 validate_import(config)
                 content = (json.dumps(preview_config(config), ensure_ascii=False).encode("utf-8") if self.path == "/api/import-preview" else yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode("utf-8"))
             elif self.path == "/api/short-link":
-                if short_store is None or set(payload) != {"token"}:
+                if short_store is None:
                     raise ValueError("short links unavailable")
-                content = json.dumps({"id": short_store.create(payload["token"])}).encode("utf-8")
+                if set(payload) == {"token"}:
+                    content = json.dumps({"id": short_store.create(payload["token"])}).encode("utf-8")
+                elif set(payload) == {"token", "managed"} and payload['managed'] is True:
+                    identifier, revoke_key = short_store.create_managed(payload['token'])
+                    content = json.dumps({"id": identifier, "revoke_key": revoke_key}).encode("utf-8")
+                else:
+                    raise ValueError("invalid short link request")
+            elif self.path == "/api/short-link-revoke":
+                if short_store is None or set(payload) != {"id", "revoke_key"}:
+                    raise ValueError("invalid revocation")
+                short_store.revoke(payload['id'], payload['revoke_key'])
+                content = b'{"revoked":true}'
             elif self.path == "/api/fetch-subscription":
                 if set(payload) != {"url"}:
                     raise FetchError("invalid subscription request")
@@ -520,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(400, b'{"error":"invalid_input"}', "application/json")
         except Exception:
             return self.respond(500, b'{"error":"generation_failed"}', "application/json")
-        kind = "text/plain; charset=utf-8" if self.path == "/api/fetch-subscription" else "application/json; charset=utf-8" if self.path in {"/api/nodes", "/api/chain-nodes", "/api/preview", "/api/short-link", "/api/import-parse", "/api/import-preview"} else "application/yaml; charset=utf-8"
+        kind = "text/plain; charset=utf-8" if self.path == "/api/fetch-subscription" else "application/json; charset=utf-8" if self.path in {"/api/nodes", "/api/chain-nodes", "/api/preview", "/api/short-link", "/api/short-link-revoke", "/api/import-parse", "/api/import-preview"} else "application/yaml; charset=utf-8"
         self.respond(200, content, kind)
 
 

@@ -12,6 +12,12 @@ def dns_result(address):
 
 
 class FetchTests(unittest.TestCase):
+    def test_shared_deadline_rejects_expired_fetch_before_dns(self):
+        with patch.object(fetcher.socket, 'getaddrinfo') as lookup:
+            with self.assertRaises(fetcher.FetchError):
+                fetcher.fetch_subscription('https://example.com/sub', deadline=time.monotonic() - 1)
+            lookup.assert_not_called()
+
     def test_url_rejects_unsafe_forms(self):
         for value in ("http://example.com/", "https://127.0.0.1:8443/", "https://user:pass@example.com/", "https://@example.com/", "https://example.com/#fragment", "https://example.com/\r\nX:bad"):
             with self.subTest(value=value), self.assertRaises(fetcher.FetchError):
@@ -40,11 +46,15 @@ class FetchTests(unittest.TestCase):
         stopped = threading.Event()
         raw, secured = Mock(), Mock()
         secured.shutdown.side_effect = lambda unused: stopped.set()
-        secured.do_handshake.side_effect = lambda: stopped.wait(2)
+        def interrupted_handshake():
+            if not stopped.wait(2):
+                raise AssertionError("deadline watchdog did not interrupt TLS")
+            raise OSError("socket interrupted")
+        secured.do_handshake.side_effect = interrupted_handshake
         destination = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, ("8.8.8.8", 443))
         with patch.object(fetcher.socket, "socket", return_value=raw), patch.object(fetcher._tls, "wrap_socket", return_value=secured):
             conn = fetcher.PinnedHTTPSConnection("example.com", destination, time.monotonic() + .15)
-            with self.assertRaises(fetcher.FetchError):
+            with self.assertRaises((fetcher.FetchError, OSError)):
                 conn.connect()
             self.assertTrue(stopped.is_set())
             secured.close.assert_called_once()

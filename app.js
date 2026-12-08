@@ -8,18 +8,51 @@ let loadedNodes = [];
 let loadedContent = '';
 let loadedSubscriptionContent = null;
 let loadedSubscriptionUrl = null;
+let pendingShortLink = null;
 function sourceContents() { return [input.value, ...[...document.querySelectorAll('.extra-source-content')].map(field => field.value)]; }
 function sourceSnapshot() { return JSON.stringify(sourceContents()); }
-function addSource(value = '') {
+function addSource(value = '', savedUrl = '') {
   const row = document.createElement('div'); row.className = 'extra-source';
   const heading = document.createElement('div'); heading.className = 'provider-heading';
   const label = document.createElement('strong'); label.textContent = '节点来源';
   const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-rule'; remove.textContent = '×'; remove.title = '删除节点来源'; remove.setAttribute('aria-label', '删除节点来源'); remove.addEventListener('click', () => row.remove()); heading.append(label, remove);
   const content = document.createElement('textarea'); content.className = 'extra-source-content'; content.value = value; content.setAttribute('aria-label', '其他节点来源内容'); content.placeholder = '粘贴订阅内容或节点链接';
+  const urlLabel = document.createElement('label'); urlLabel.className = 'field'; urlLabel.textContent = '订阅地址（可选）';
+  const urlRow = document.createElement('div'); urlRow.className = 'subscription-row';
+  const url = document.createElement('input'); url.type = 'url'; url.className = 'extra-source-url'; url.value = savedUrl; url.placeholder = 'https://example.com/sub'; url.setAttribute('aria-label', '其他订阅地址'); url.autocomplete = 'off';
+  const fetchButton = document.createElement('button'); fetchButton.type = 'button'; fetchButton.className = 'button button--secondary'; fetchButton.textContent = '服务器读取';
+  let fetchedContent = null, fetchedUrl = null;
+  fetchButton.addEventListener('click', async () => {
+    const requestedUrl = url.value.trim(), before = content.value;
+    let parsed; try { parsed = new URL(requestedUrl); if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash || (parsed.port && parsed.port !== '443')) throw new Error(); } catch { status.textContent = '请填写有效的 HTTPS 443 订阅地址。'; return; }
+    fetchButton.disabled = true; status.textContent = '正在读取其他订阅...';
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch('/api/fetch-subscription', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url:requestedUrl}), cache:'no-store', signal:controller.signal});
+      if (!response.ok) throw new Error();
+      const text = await response.text();
+      if (!row.isConnected || content.value !== before || url.value.trim() !== requestedUrl) throw new Error('来源已变化，读取结果未覆盖当前内容。');
+      if (!text.trim()) throw new Error('订阅内容为空。');
+      content.value = text; fetchedContent = text; fetchedUrl = requestedUrl; content.dispatchEvent(new Event('input', {bubbles:true}));
+      status.textContent = '其他订阅已读取，请重新加载节点。';
+    } catch (error) { status.textContent = error.message || '读取失败，请检查订阅地址和服务器网络。'; }
+    finally { clearTimeout(timer); fetchButton.disabled = false; }
+  });
+  row.currentSubscriptionUrl = () => content.value === fetchedContent && url.value.trim() === fetchedUrl ? fetchedUrl : null;
   const fileLabel = document.createElement('label'); fileLabel.className = 'file-button source-file-label'; fileLabel.textContent = '选择文件';
   const file = document.createElement('input'); file.type = 'file'; file.accept = '.yaml,.yml,.txt,text/plain'; file.className = 'source-file';
-  file.addEventListener('change', async () => { const selectedFile = file.files[0]; if (!selectedFile) return; if (selectedFile.size > 1900000) { status.textContent = '文件过大，请选择较小的文件。'; file.value = ''; return; } content.value = await selectedFile.text(); });
-  fileLabel.append(file); row.append(heading, content, fileLabel); document.querySelector('#additional-sources').append(row);
+  file.addEventListener('change', async () => {
+    const selectedFile = file.files[0]; if (!selectedFile) return;
+    if (selectedFile.size > 1900000) { status.textContent = '文件过大，请选择较小的文件。'; file.value = ''; return; }
+    const before = content.value;
+    try {
+      const text = await selectedFile.text();
+      if (!row.isConnected || file.files[0] !== selectedFile || content.value !== before) { status.textContent = '来源已变化，文件内容未覆盖当前输入。'; return; }
+      content.value = text; content.dispatchEvent(new Event('input', {bubbles:true}));
+    } catch { status.textContent = '文件读取失败，请重试。'; }
+    finally { if (file.files[0] === selectedFile) file.value = ''; }
+  });
+  fileLabel.append(file); urlRow.append(url, fetchButton); row.append(heading, urlLabel, urlRow, content, fileLabel); document.querySelector('#additional-sources').append(row);
 }
 document.querySelector('#add-source').addEventListener('click', () => { if (document.querySelectorAll('.extra-source').length >= 7) { status.textContent = '最多添加 8 个节点来源。'; return; } addSource(); });
 function renderNodeSelection(excluded = [], renames = []) {
@@ -375,7 +408,7 @@ function collectDraft() {
     const groups = [...document.querySelectorAll('.group-editor')].map(group => ({name:group.querySelector('.group-name').value, mode:group.querySelector('.group-mode').value, node_ids:[...group.querySelectorAll('.node-list input:checked')].map(box => box.value)}));
     const rules = [...document.querySelectorAll('.rule-row')].map(row => ({type:row.querySelector('.rule-type').value, value:row.querySelector('.rule-value').value, target:row.querySelector('.rule-target').value, no_resolve:row.querySelector('.rule-no-resolve').checked}));
     if (loadedNodes.length && loadedContent !== sourceSnapshot()) throw new Error('节点内容已变化，请重新加载节点后保存。');
-    return {version:1, mode:selected('mode'), preset:selected('preset'), content:input.value, additional_sources:sourceContents().slice(1), fields, services:chosenServices(), service_list_order:[...document.querySelectorAll('#services input')].map(input => input.value), regions:chosen('regions'), nodes:loadedNodes, excluded_nodes:excludedNodeIndices(), node_renames:nodeRenames(), groups, rules, providers:getProviders(), endpoints:getEndpoints(), chains:getChains(), service_mappings:getServiceMappings(), custom_icons:getCustomIcons()};
+    return {version:1, mode:selected('mode'), preset:selected('preset'), content:input.value, additional_sources:sourceContents().slice(1), additional_source_urls:[...document.querySelectorAll('.extra-source-url')].map(field => field.value), fields, services:chosenServices(), service_list_order:[...document.querySelectorAll('#services input')].map(input => input.value), regions:chosen('regions'), nodes:loadedNodes, excluded_nodes:excludedNodeIndices(), node_renames:nodeRenames(), groups, rules, providers:getProviders(), endpoints:getEndpoints(), chains:getChains(), service_mappings:getServiceMappings(), custom_icons:getCustomIcons()};
 }
 document.querySelector('#save-draft').addEventListener('click', () => {
   const note = document.querySelector('#draft-status');
@@ -391,7 +424,7 @@ function restoreDraft(draft) {
     if (!mode || !preset || typeof draft.content !== 'string') throw new Error('草稿格式无效。');
     mode.checked = true; preset.checked = true; input.value = draft.content;
     loadedSubscriptionContent = null; loadedSubscriptionUrl = null;
-    document.querySelector('#additional-sources').replaceChildren(); (draft.additional_sources || []).forEach(source => addSource(source));
+    document.querySelector('#additional-sources').replaceChildren(); (draft.additional_sources || []).forEach((source, index) => addSource(source, (draft.additional_source_urls || [])[index] || ''));
     draftFields.forEach(id => { const el = document.getElementById(id); if (el.type === 'checkbox') el.checked = draft.fields[id] === true; else el.value = draft.fields[id] ?? (id === 'node-sort' ? 'source' : ''); });
     ['services','regions'].forEach(id => document.querySelectorAll('#' + id + ' input').forEach(box => { if (!Object.hasOwn(specialRules, box.value)) box.checked = draft[id].includes(box.value); }));
     if (Array.isArray(draft.service_list_order)) {
@@ -509,12 +542,18 @@ async function fetchSubscription(event, viaServer) {
 document.querySelector('#fetch-subscription').addEventListener('click', event => fetchSubscription(event, false));
 document.querySelector('#fetch-subscription-server').addEventListener('click', event => fetchSubscription(event, true));
 document.querySelector('#file').addEventListener('change', async event => {
-  const file = event.target.files[0];
+  const fileInput = event.currentTarget, file = fileInput.files[0];
   if (!file) return;
-  if (file.size > 1900000) { status.textContent = '文件过大，请选择较小的文件。'; event.target.value = ''; return; }
-  input.value = await file.text();
-  document.querySelector('#file-name').textContent = file.name;
-  status.textContent = '';
+  if (file.size > 1900000) { status.textContent = '文件过大，请选择较小的文件。'; fileInput.value = ''; return; }
+  const before = input.value;
+  try {
+    const text = await file.text();
+    if (fileInput.files[0] !== file || input.value !== before) { status.textContent = '节点内容已变化，文件内容未覆盖当前输入。'; return; }
+    input.value = text; input.dispatchEvent(new Event('input', {bubbles:true}));
+    document.querySelector('#file-name').textContent = file.name;
+    status.textContent = '';
+  } catch { status.textContent = '文件读取失败，请重试。'; }
+  finally { if (fileInput.files[0] === file) fileInput.value = ''; }
 });
 let previewRevision = 0;
 let clientGroups = null;
@@ -575,6 +614,7 @@ function renderClientPreview() {
 function invalidatePreview() {
   previewRevision++; document.querySelector('#preview-result').hidden = true;
   clientGroups = null; clientSelections.clear(); renderClientPreview();
+  pendingShortLink = null;
   if (document.querySelector('#auto-link').value) {
     document.querySelector('#auto-link').value = ''; document.querySelector('#copy-link').disabled = true; document.querySelector('#save-subscription').disabled = true;
     document.querySelector('#link-status').textContent = '配置已更改，请重新创建链接。';
@@ -669,13 +709,16 @@ async function submitConfig(event, action) {
       options.service_node_groups = Object.create(null);
       for (const item of mappings) { options.service_node_groups[item.service] ||= []; if (!options.service_node_groups[item.service].includes(item.group)) options.service_node_groups[item.service].push(item.group); }
     }
-    let subscriptionUrl, linkOptions;
+    let subscriptionUrl, subscriptionUrls, linkOptions;
     if (linkOnly) {
       if (selected('mode') !== 'nodes' || !document.querySelector('#link-consent').checked) throw new Error('请先确认了解自动更新链接的风险。');
       if (input.value !== loadedSubscriptionContent || document.querySelector('#subscription-url').value.trim() !== loadedSubscriptionUrl) throw new Error('请先使用当前订阅地址重新读取来源，再创建更新链接。');
-      if (document.querySelectorAll('.extra-source').length) throw new Error('自动更新链接目前只支持一个订阅地址，其他手动输入的来源无法自动刷新。');
       try { subscriptionUrl = new URL(document.querySelector('#subscription-url').value.trim()); } catch { throw new Error('请填写 HTTPS 订阅地址。'); }
       if (subscriptionUrl.protocol !== 'https:' || subscriptionUrl.username || subscriptionUrl.password || subscriptionUrl.hash || (subscriptionUrl.port && subscriptionUrl.port !== '443')) throw new Error('自动更新需要不含登录信息和片段的 HTTPS 443 订阅地址。');
+      const extraUrls = [...document.querySelectorAll('.extra-source')].map(row => row.currentSubscriptionUrl());
+      if (extraUrls.some(url => !url)) throw new Error('请使用服务器读取每个其他订阅地址，再加载节点；手动粘贴或文件来源无法自动刷新。');
+      subscriptionUrls = [subscriptionUrl.href, ...extraUrls.map(url => new URL(url).href)];
+      if (new Set(subscriptionUrls).size !== subscriptionUrls.length) throw new Error('自动更新的订阅地址不能重复。');
       linkOptions = {...options, excluded_node_ids: options.excluded_node_indices.map(index => loadedNodes[index].id), node_renames_by_id: options.node_renames.map(item => ({node_id:loadedNodes[item.index].id, name:item.name}))};
       delete linkOptions.excluded_node_indices; delete linkOptions.node_renames;
     }
@@ -689,23 +732,26 @@ async function submitConfig(event, action) {
       const data = await response.json();
       if (revision !== previewRevision) throw new Error('配置已更改，请重新操作。');
       if (previewOnly) { showPreview(data); setCenter(true); status.textContent = '预览已生成。'; return; }
-      const payload = {version:2, url:subscriptionUrl.href, preset:document.querySelector('#advanced-preset').value || selected('preset'), options:linkOptions};
+      const payload = {version:subscriptionUrls.length > 1 ? 3 : 2, ...(subscriptionUrls.length > 1 ? {urls:subscriptionUrls} : {url:subscriptionUrl.href}), preset:document.querySelector('#advanced-preset').value || selected('preset'), options:linkOptions};
       const bytes = new TextEncoder().encode(JSON.stringify(payload));
       if (bytes.length > 4500) throw new Error('配置过长，无法创建更新链接。');
       const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       let path = '/sub/' + token;
+      let revokeKey = null;
       if (shortOnly) {
-        const shortResponse = await fetch('/api/short-link', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token})});
+        const shortResponse = await fetch('/api/short-link', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token, managed:true})});
         if (!shortResponse.ok) throw new Error('短链接创建失败，请稍后重试或使用普通更新链接。');
         const shortResult = await shortResponse.json();
         if (revision !== previewRevision) throw new Error('配置已更改，请重新创建链接。');
-        if (!/^[A-Za-z0-9_-]{22}$/.test(shortResult.id)) throw new Error('短链接创建失败。');
+        if (!/^[A-Za-z0-9_-]{22}$/.test(shortResult.id) || !/^[A-Za-z0-9_-]{43}$/.test(shortResult.revoke_key)) throw new Error('短链接创建失败。');
         path = '/s/' + shortResult.id;
+        revokeKey = shortResult.revoke_key;
       }
       document.querySelector('#auto-link').value = new URL(path, location.origin).href;
+      pendingShortLink = revokeKey ? {url:document.querySelector('#auto-link').value, revokeKey} : null;
       document.querySelector('#copy-link').disabled = false;
       document.querySelector('#save-subscription').disabled = false;
-      document.querySelector('#link-status').textContent = '链接已创建；请在客户端更新以验证来源和网络。';
+      document.querySelector('#link-status').textContent = shortOnly ? '短链接已创建。请保存到订阅中心以保留撤销凭据，再在客户端验证。' : '链接已创建；请在客户端更新以验证来源和网络。';
       status.textContent = '更新链接已创建。'; return;
     }
     const url = URL.createObjectURL(await response.blob());
