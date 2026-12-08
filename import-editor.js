@@ -37,6 +37,93 @@
   }
   function move(items, index, delta, refresh) { const next = index + delta; if (next < 0 || next >= items.length) return; [items[index], items[next]] = [items[next], items[index]]; markChanged(); refresh(); }
   function command(text, label, callback, disabled = false) { const button = node('button', text, 'remove-rule'); button.type = 'button'; button.title = label; button.setAttribute('aria-label', label); button.disabled = disabled; button.addEventListener('click', callback); return button; }
+  const reservedNames = new Set(['DIRECT','REJECT','REJECT-DROP','PASS','COMPATIBLE','GLOBAL','DNS_OUT']);
+  const targetRules = new Set(['MATCH','DOMAIN','DOMAIN-SUFFIX','DOMAIN-KEYWORD','DOMAIN-REGEX','GEOSITE','GEOIP','IP-CIDR','IP-CIDR6','IP-SUFFIX','IP-ASN','SRC-IP-CIDR','SRC-IP-ASN','DST-PORT','SRC-PORT','IN-PORT','PROCESS-NAME','PROCESS-PATH','PROCESS-PATH-REGEX','RULE-SET','NETWORK','UID','INBOUND-TAG']);
+  function renameReferences(oldName, newName) {
+    for (const group of config['proxy-groups'] || []) if (Array.isArray(group.proxies)) group.proxies = group.proxies.map(name => name === oldName ? newName : name);
+    for (const proxy of config.proxies || []) for (const key of ['proxy','dialer-proxy']) if (proxy[key] === oldName) proxy[key] = newName;
+    if (config.proxy === oldName) config.proxy = newName;
+    if (Array.isArray(config.rules)) config.rules = config.rules.map(rule => {
+      if (typeof rule !== 'string') return rule;
+      const parts = rule.split(',');
+      if (!targetRules.has(parts[0])) return rule;
+      const target = parts[0] === 'MATCH' ? 1 : 2;
+      if (parts[target] === oldName) parts[target] = newName;
+      return parts.join(',');
+    });
+  }
+  function nameField(parent, object, label, refresh) {
+    if (typeof object.name !== 'string') return;
+    const input = node('input'); input.value = object.name; input.maxLength = 128; input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+      const next = input.value.trim(), old = object.name;
+      const names = [...(config.proxies || []), ...(config['proxy-groups'] || [])].filter(item => item !== object).map(item => item.name).filter(value => typeof value === 'string');
+      if (!next || reservedNames.has(next) || /[,\r\n\x00-\x1f\x7f]/.test(next) || names.includes(next)) { input.value = old; note.textContent = '名称不能为空、不能使用内置策略名、不能包含逗号或控制字符，也不能与其他节点或策略组重名。'; return; }
+      if (next !== old && (config.rules || []).some(rule => typeof rule === 'string' && !targetRules.has(rule.split(',')[0]) && rule.split(/[,()]/).some(part => part.trim() === old))) { input.value=old; note.textContent='复杂或未知规则可能引用此名称，请先手动处理该规则再重命名。'; return; }
+      if (next !== old) { renameReferences(old, next); object.name = next; markChanged(); refresh(); }
+    });
+    parent.append(controlLabel(label, input));
+  }
+  function editableFields(parent, object, fields, refresh) {
+    const host = node('details', undefined, 'import-advanced'); const summary = node('summary', '常用高级字段（仅编辑原配置中已有的字段）'); host.append(summary);
+    const controls = node('div', undefined, 'provider-fields'); let count = 0;
+    for (const [key,label,type] of fields) {
+      if (!Object.hasOwn(object, key)) continue;
+      const value = object[key];
+      if (type === 'string' && typeof value === 'string') {
+        const input = node('input'); input.value = value; input.setAttribute('aria-label',label);
+        input.addEventListener('change', () => { const next=input.value.trim(); if (!next || /[\x00-\x1f\x7f]/.test(next)) { input.value=object[key]; note.textContent='字段不能为空或包含控制字符。'; return; } if (next !== object[key]) { object[key]=next; markChanged(); } });
+        controls.append(controlLabel(label,input)); count++;
+      } else if (type === 'number' && Number.isSafeInteger(value)) {
+        const input=node('input'); input.type='number'; input.step='1'; input.value=String(value); input.setAttribute('aria-label',label);
+        input.addEventListener('change',()=>{ const next=Number(input.value); if (input.value==='' || !Number.isSafeInteger(next) || next<0 || next>2147483647) { input.value=String(object[key]); note.textContent='数值必须是 0 至 2147483647 的整数。'; return; } if (next!==object[key]) { object[key]=next; markChanged(); } });
+        controls.append(controlLabel(label,input)); count++;
+      } else if (type === 'boolean' && typeof value === 'boolean') {
+        const input=node('input'); input.type='checkbox'; input.checked=value; input.setAttribute('aria-label',label); input.addEventListener('change',()=>{ if (input.checked!==object[key]) { object[key]=input.checked; markChanged(); } });
+        controls.append(controlLabel(label,input)); count++;
+      } else if (type === 'string-list' && Array.isArray(value) && value.every(item=>typeof item==='string')) {
+        const input=node('textarea'); input.rows=3; input.value=value.join('\n'); input.setAttribute('aria-label',label); input.addEventListener('change',()=>{ const next=input.value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean); if (next.some(item=>/[\x00-\x1f\x7f]/.test(item)) || new Set(next).size!==next.length) { input.value=object[key].join('\n'); note.textContent='列表不能包含控制字符或重复项。'; return; } object[key]=next; markChanged(); });
+        controls.append(controlLabel(label+'（每行一项）',input)); count++;
+      }
+    }
+    if (!count) return;
+    host.append(controls); parent.append(host);
+  }
+  function validateReferences() {
+    const proxies = config.proxies || [], groups = config['proxy-groups'] || [];
+    const errors = [], groupNames = new Set(), proxyNames = new Set();
+    for (const [items, names, kind] of [[groups,groupNames,'策略组'],[proxies,proxyNames,'节点']]) for (const item of items) {
+      if (typeof item.name !== 'string' || !item.name.trim() || reservedNames.has(item.name)) errors.push(`${kind}名称缺失、无效或与内置策略名冲突。`);
+      else if (names.has(item.name)) errors.push(`${kind}名称重复：${item.name}`);
+      else names.add(item.name);
+    }
+    for (const name of groupNames) if (proxyNames.has(name)) errors.push(`节点与策略组名称冲突：${name}`);
+    const known = new Set([...groupNames,...proxyNames,...reservedNames]);
+    const graph = new Map(groups.map(group => [group.name, (Array.isArray(group.proxies) ? group.proxies : []).filter(name => groupNames.has(name))]));
+    const visiting = new Set(), visited = new Set();
+    function visit(name) {
+      if (visiting.has(name)) return true;
+      if (visited.has(name)) return false;
+      visiting.add(name);
+      for (const child of graph.get(name) || []) if (visit(child)) return true;
+      visiting.delete(name); visited.add(name); return false;
+    }
+    for (const name of graph.keys()) if (visit(name)) { errors.push(`策略组引用存在循环：${name}`); break; }
+    for (const group of groups) if (Array.isArray(group.proxies)) for (const member of group.proxies) if (typeof member === 'string' && !known.has(member) && !(Array.isArray(group.use) && group.use.length) && group['include-all'] !== true && group['include-all-providers'] !== true) errors.push(`策略组“${group.name}”引用了不存在的成员“${member}”。`);
+    for (const rule of config.rules || []) if (typeof rule === 'string') {
+      const parts = rule.split(',');
+      if (!targetRules.has(parts[0])) continue;
+      const target = parts[0] === 'MATCH' ? parts[1] : parts[2];
+      if (target && !known.has(target)) errors.push(`规则“${rule}”的去向“${target}”不存在。`);
+    }
+    return [...new Set(errors)];
+  }
+  function referencesReady(action) {
+    const errors = validateReferences();
+    if (!errors.length) return true;
+    note.textContent = `${action}已阻止：${errors.slice(0,3).join(' ')}${errors.length>3?' 还有其他引用问题。':''}`;
+    return false;
+  }
   function groupReaches(groups, start, target) {
     const pending = [start], visited = new Set();
     while (pending.length) {
@@ -56,7 +143,9 @@
     groups.forEach(group => {
       const section = node('details', undefined, 'import-group'); const head = node('summary'); head.textContent = (typeof group.name === 'string' ? group.name : '未命名策略组') + ' · ' + (group.type || '未知类型'); section.append(head);
       const body = node('div', undefined, 'import-group-body');
+      nameField(body, group, '策略组名称', () => { head.textContent = `${group.name} · ${group.type || '未知类型'}`; renderGroups(); renderRules(); });
       if (typeof group.type === 'string') { const mode = selectValue(['select','url-test','fallback','load-balance'], group.type); mode.addEventListener('change', () => { group.type = mode.value; head.textContent = (group.name || '未命名策略组') + ' · ' + group.type; markChanged(); }); body.append(controlLabel('策略类型', mode)); }
+      editableFields(body, group, [['url','测速地址','string'],['interval','测速间隔（秒）','number'],['tolerance','容差（毫秒）','number'],['lazy','按需测速','boolean'],['hidden','隐藏策略组','boolean'],['include-all','包含全部节点','boolean'],['filter','节点筛选表达式','string'],['exclude-filter','排除筛选表达式','string'],['exclude-type','排除节点类型','string-list'],['expected-status','预期 HTTP 状态码','string']], renderGroups);
       if (Array.isArray(group.proxies) && group.proxies.every(v => typeof v === 'string')) {
         const members = node('div', undefined, 'import-rows');
         function drawMembers() {
@@ -72,7 +161,7 @@
   function renderRules() {
     const host = $('#import-panel-rules'); host.replaceChildren(); const rules = config.rules;
     if (!Array.isArray(rules)) { host.append(node('p', '原配置未设置规则。', 'hint')); return; }
-    const targets = [...new Set(['DIRECT','REJECT',...(config['proxy-groups'] || []).map(g => g.name),...(config.proxies || []).map(n => n.name)].filter(n => typeof n === 'string'))];
+    const targets = [...new Set([...reservedNames,...(config['proxy-groups'] || []).map(g => g.name),...(config.proxies || []).map(n => n.name)].filter(n => typeof n === 'string'))];
     const list = node('div', undefined, 'import-rows');
     function draw() {
       list.replaceChildren(); rules.forEach((rule,index) => {
@@ -95,7 +184,7 @@
     const host = $('#import-panel-nodes'); host.replaceChildren();
     host.append(node('h3','节点'));
     if (!config.proxies?.length) host.append(node('p','无内置节点','hint'));
-    (config.proxies || []).forEach(proxy=>{ const item=node('details',undefined,'import-group'); item.append(node('summary',`${proxy.name || '未命名节点'} · ${proxy.type || '未知类型'}`)); const fields=node('div',undefined,'provider-fields'); inputField(fields,proxy,'server','服务器地址'); inputField(fields,proxy,'port','端口','number'); item.append(fields); host.append(item); });
+    (config.proxies || []).forEach(proxy=>{ const item=node('details',undefined,'import-group'); const head=node('summary',`${proxy.name || '未命名节点'} · ${proxy.type || '未知类型'}`); item.append(head); const fields=node('div',undefined,'provider-fields'); nameField(fields,proxy,'节点名称',()=>{ head.textContent=`${proxy.name} · ${proxy.type || '未知类型'}`; renderGroups(); renderRules(); }); inputField(fields,proxy,'server','服务器地址'); inputField(fields,proxy,'port','端口','number'); item.append(fields); editableFields(item,proxy,[['username','用户名','string'],['password','密码','string'],['uuid','UUID','string'],['cipher','加密方式','string'],['network','传输网络','string'],['servername','TLS 服务器名称','string'],['sni','SNI','string'],['client-fingerprint','客户端指纹','string'],['alterId','Alter ID','number'],['tls','启用 TLS','boolean'],['skip-cert-verify','跳过证书验证','boolean'],['udp','启用 UDP','boolean'],['tfo','TCP Fast Open','boolean'],['ip-version','IP 版本','string'],['interface-name','出口网卡','string'],['plugin','插件','string']], renderNodes); host.append(item); });
     function providerField(parent, object, key, label, type) {
       if (!Object.hasOwn(object, key)) return;
       const value = object[key];
@@ -163,11 +252,11 @@
     try { const response=await fetch('/api/import-parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:text})}); if (!response.ok) throw Error(); const data=await response.json(); if (revision!==current) throw Error('输入已变化，请重新解析。'); config=data.config; render(); $('#import-workspace').hidden=false; note.textContent='解析完成，可以编辑并下载。'; } catch(error) { note.textContent=error.message || '无法解析配置，请检查是否为有效的 Mihomo YAML。'; } finally { button.disabled=false; }
   });
   $('#import-preview').addEventListener('click', async event => {
-    if (!config) return; const button=event.currentTarget, current=revision, previewCurrent=previewRevision; button.disabled=true; note.textContent='正在生成预览...';
+    if (!config || !referencesReady('预览')) return; const button=event.currentTarget, current=revision, previewCurrent=previewRevision; button.disabled=true; note.textContent='正在生成预览...';
     try { const response=await fetch('/api/import-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config})}); if (!response.ok) throw Error(); const data=await response.json(); if (revision!==current || previewRevision!==previewCurrent) throw Error('配置已变化，请重新预览。'); showPreview(data); setCenter(true); note.textContent='预览已生成。'; } catch(error) { note.textContent=error.message || '预览失败，请检查配置。'; } finally { button.disabled=false; }
   });
   $('#import-export').addEventListener('click', async event => {
-    if (!config) return; const button=event.currentTarget, current=revision; button.disabled=true; note.textContent='正在生成配置...';
+    if (!config || !referencesReady('导出')) return; const button=event.currentTarget, current=revision; button.disabled=true; note.textContent='正在生成配置...';
     try { const response=await fetch('/api/import-export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config})}); if (!response.ok) throw Error(); const blob=await response.blob(); if (revision!==current) throw Error('配置已变化，请重新下载。'); const url=URL.createObjectURL(blob); const a=node('a'); a.href=url; a.download='mihomo-edited.yaml'; a.click(); URL.revokeObjectURL(url); note.textContent='配置已下载，请在客户端检查后使用。'; } catch(error) { note.textContent=error.message || '导出失败，请检查配置。'; } finally { button.disabled=false; }
   });
 })();

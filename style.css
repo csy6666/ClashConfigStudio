@@ -2795,6 +2795,26 @@ body.import-mode #import-editor-section {
   padding: 2px 14px 14px;
 }
 
+.import-advanced {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.import-advanced > summary {
+  color: var(--text-faint);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.import-advanced[open] > summary {
+  margin-bottom: 12px;
+  color: var(--text);
+}
+
 .import-rows {
   display: grid;
 }
